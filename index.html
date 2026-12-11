@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -107,6 +106,24 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <div id="employeeList">Please login to load employees.</div>
 </div>
 
+
+<div class="card">
+<h2>Leave Balance / रजा शिल्लक</h2>
+<div class="grid">
+<div><label for="balanceYear">Leave Year</label><select id="balanceYear"></select></div>
+<div style="display:flex;align-items:end"><button class="primary" type="button" id="refreshBalanceBtn" onclick="loadLeaveBalances()">Refresh Leave Balance</button></div>
+</div>
+<p id="balanceMessage" class="muted">Select year and refresh to view balances.</p>
+<div style="overflow-x:auto">
+<table style="width:100%;border-collapse:collapse;min-width:850px">
+<thead><tr style="background:#e2e8f0;text-align:left">
+<th style="padding:10px;border:1px solid #cbd5e1">Employee ID</th><th style="padding:10px;border:1px solid #cbd5e1">Employee Name</th><th style="padding:10px;border:1px solid #cbd5e1">Weekly Off</th><th style="padding:10px;border:1px solid #cbd5e1">CL Used</th><th style="padding:10px;border:1px solid #cbd5e1">CL Balance</th><th style="padding:10px;border:1px solid #cbd5e1">SL Used</th><th style="padding:10px;border:1px solid #cbd5e1">SL Balance</th><th style="padding:10px;border:1px solid #cbd5e1">EL Used</th><th style="padding:10px;border:1px solid #cbd5e1">EL Balance</th><th style="padding:10px;border:1px solid #cbd5e1">Emergency Used</th>
+</tr></thead>
+<tbody id="balanceTableBody"><tr><td colspan="10" style="padding:12px">Please login and refresh leave balance.</td></tr></tbody>
+</table></div>
+<p class="muted">Only approved leave is counted. Weekly off is excluded. Public holidays and half-days are not currently excluded/calculated.</p>
+</div>
+
 </div>
 </div>
 
@@ -149,7 +166,7 @@ return;
 loginBox.classList.add("hidden");
 dashboard.classList.remove("hidden");
 setMessage(message,"Login successful.","success");
-await Promise.all([loadRequests(),loadEmployees()]);
+await Promise.all([loadRequests(),loadEmployees(),loadLeaveBalances()]);
 }
 
 async function callAdmin(action,extra={}){
@@ -390,6 +407,37 @@ setMessage(employeeMessage,"Unable to update status: "+error.message,"error");
 }
 }
 
+
+function setDefaultBalanceYear(){
+ const sel=document.getElementById("balanceYear"); if(!sel||sel.options.length)return;
+ const current=new Date().getFullYear();
+ for(let y=current-1;y<=current+2;y++){const o=document.createElement("option");o.value=String(y);o.textContent=String(y);if(y===current)o.selected=true;sel.appendChild(o);}
+}
+function balanceNum(row,keys,fallback){
+ for(const k of keys){const v=row?.[k];if(v!==undefined&&v!==null&&v!==""){const n=Number(v);if(Number.isFinite(n))return n;}}
+ return fallback;
+}
+function balanceFmt(v){return String(Number(Number(v||0).toFixed(2)));}
+async function loadLeaveBalances(){
+ const body=document.getElementById("balanceTableBody"), status=document.getElementById("balanceMessage"), btn=document.getElementById("refreshBalanceBtn");
+ const year=Number(document.getElementById("balanceYear").value||new Date().getFullYear());
+ body.innerHTML='<tr><td colspan="10" style="padding:12px">Loading...</td></tr>';status.textContent="Calculating approved leave for "+year+"...";status.className="muted";btn.disabled=true;
+ try{
+  const result=await callAdmin("leave_balance_list",{year});
+  const rows=result.balanceRows||result.balances||result.rows||[];body.replaceChildren();
+  if(!Array.isArray(rows)||!rows.length){body.innerHTML='<tr><td colspan="10" style="padding:12px">No balance records returned.</td></tr>';status.textContent="No balance rows found for "+year+".";return;}
+  rows.forEach(row=>{
+   const cu=balanceNum(row,["cl_used","clUsed"],0),ce=balanceNum(row,["cl_entitlement","clEntitlement"],12);
+   const su=balanceNum(row,["sl_used","slUsed"],0),se=balanceNum(row,["sl_entitlement","slEntitlement"],6);
+   const eu=balanceNum(row,["el_used","elUsed"],0),ee=balanceNum(row,["el_entitlement","elEntitlement"],13);
+   const vals=[row.employee_id||row.employee_code||"-",row.employee_name||row.name||"-",row.weekly_off||"Sunday",balanceFmt(cu),balanceFmt(balanceNum(row,["cl_balance","cl_remaining","clBalance","clRemaining"],ce-cu)),balanceFmt(su),balanceFmt(balanceNum(row,["sl_balance","sl_remaining","slBalance","slRemaining"],se-su)),balanceFmt(eu),balanceFmt(balanceNum(row,["el_balance","el_remaining","elBalance","elRemaining"],ee-eu)),balanceFmt(balanceNum(row,["emergency_used","emergencyUsed"],0))];
+   const tr=document.createElement("tr");vals.forEach(v=>{const td=document.createElement("td");td.textContent=String(v);td.style.cssText="padding:9px;border:1px solid #cbd5e1";tr.appendChild(td);});body.appendChild(tr);
+  });
+  status.textContent="Leave balance loaded for "+year+". Employees: "+rows.length;status.className="success";
+ }catch(error){body.innerHTML='<tr><td colspan="10" style="padding:12px">Unable to load leave balances.</td></tr>';status.textContent="Leave balance error: "+error.message;status.className="error";}
+ finally{btn.disabled=false;}
+}
+
 async function logout(){
 await client.auth.signOut();
 dashboard.classList.add("hidden");
@@ -406,10 +454,11 @@ const {data}=await client.auth.getSession();
 if(data.session){
 loginBox.classList.add("hidden");
 dashboard.classList.remove("hidden");
-await Promise.all([loadRequests(),loadEmployees()]);
+await Promise.all([loadRequests(),loadEmployees(),loadLeaveBalances()]);
 }
 }
 
+setDefaultBalanceYear();
 restoreSession();
 </script>
 </body>
