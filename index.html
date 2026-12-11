@@ -6,507 +6,408 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pune NDT Services - Leave Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
 <style>
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  padding: 20px;
-  background: #f1f5f9;
-  font-family: Arial, sans-serif;
-  color: #172033;
-}
-.container { max-width: 1100px; margin: auto; }
-header {
-  background: #12345a;
-  color: white;
-  padding: 22px;
-  border-radius: 12px;
-  margin-bottom: 20px;
-}
-h1 { margin: 0 0 6px; font-size: 23px; }
-.card {
-  background: white;
-  padding: 22px;
-  border-radius: 12px;
-  margin-bottom: 18px;
-  box-shadow: 0 2px 10px #0000000d;
-}
-input, select {
-  display: block;
-  width: 100%;
-  padding: 12px;
-  margin: 10px 0;
-  border: 1px solid #cbd5e1;
-  border-radius: 7px;
-  font-size: 15px;
-}
-button {
-  border: 0;
-  padding: 11px 16px;
-  border-radius: 7px;
-  cursor: pointer;
-  font-size: 14px;
-  margin: 4px;
-}
-button:disabled { opacity: .5; cursor: not-allowed; }
-.primary { background: #155eaa; color: white; }
-.approve { background: #15803d; color: white; }
-.reject { background: #b91c1c; color: white; }
-.secondary { background: #e2e8f0; color: #172033; }
-.warning { background: #d97706; color: white; }
-.request, .employee {
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  padding: 16px;
-  margin: 12px 0;
-}
-.muted { color: #64748b; }
-.hidden { display: none !important; }
-#message { margin: 12px 0; white-space: pre-wrap; }
-.error { color: #b91c1c; }
-.success { color: #15803d; }
-.active { color: #15803d; font-weight: bold; }
-.inactive { color: #b91c1c; font-weight: bold; }
-.grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-@media (max-width: 650px) {
-  body { padding: 10px; }
-  .card { padding: 15px; }
-  .grid { grid-template-columns: 1fr; }
-}
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#f1f5f9;font-family:Arial,sans-serif;color:#172033}
+.container{max-width:1100px;margin:auto}
+header{background:#12345a;color:white;padding:22px;border-radius:12px;margin-bottom:20px}
+h1{margin:0 0 6px;font-size:23px}
+.card{background:white;padding:22px;border-radius:12px;margin-bottom:18px;box-shadow:0 2px 10px #0000000d}
+input,select{display:block;width:100%;padding:12px;margin:10px 0;border:1px solid #cbd5e1;border-radius:7px;font-size:15px}
+button{border:0;padding:11px 16px;border-radius:7px;cursor:pointer;font-size:14px;margin:4px}
+button:disabled{opacity:.5;cursor:not-allowed}
+.primary{background:#155eaa;color:white}
+.approve{background:#15803d;color:white}
+.reject{background:#b91c1c;color:white}
+.secondary{background:#e2e8f0;color:#172033}
+.warning{background:#d97706;color:white}
+.request,.employee{border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin:12px 0}
+.muted{color:#64748b}
+.hidden{display:none!important}
+#message,#employeeMessage{margin:12px 0;white-space:pre-wrap}
+.error{color:#b91c1c}
+.success{color:#15803d}
+.active{color:#15803d;font-weight:bold}
+.inactive{color:#b91c1c;font-weight:bold}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:650px){body{padding:10px}.card{padding:15px}.grid{grid-template-columns:1fr}}
 </style>
 </head>
-
 <body>
 <div class="container">
 
 <header>
-  <h1>PUNE NDT SERVICES</h1>
-  <div>Employee Leave Approval Dashboard</div>
+<h1>PUNE NDT SERVICES</h1>
+<div>Employee Leave Approval Dashboard</div>
 </header>
 
 <div id="loginBox" class="card">
-  <h2>Owner Login</h2>
-  <p class="muted">Company Owner access only</p>
-  <input id="email" type="email" placeholder="Owner Email">
-  <input id="password" type="password" placeholder="Password">
-  <button class="primary" onclick="login()">Login</button>
-  <p id="loginMessage"></p>
+<h2>Owner Login</h2>
+<p class="muted">Company Owner access only</p>
+<input id="email" type="email" placeholder="Owner Email">
+<input id="password" type="password" placeholder="Password">
+<button class="primary" onclick="login()">Login</button>
+<p id="loginMessage"></p>
 </div>
 
 <div id="dashboard" class="hidden">
 
-  <div class="card">
-    <h2>Leave Requests</h2>
-    <button class="primary" onclick="loadRequests()">Refresh Requests</button>
-    <button class="secondary" onclick="logout()">Logout</button>
-    <p id="message"></p>
-    <div id="requestList"></div>
-  </div>
+<div class="card">
+<h2>Leave Requests</h2>
+<button class="primary" onclick="loadRequests()">Refresh Requests</button>
+<button class="secondary" onclick="logout()">Logout</button>
+<p id="message"></p>
+<div id="requestList"></div>
+</div>
 
-  <div class="card">
-    <h2>Employee Master</h2>
-    <p class="muted">
-      Yearly Leave Entitlement: CL 12 Days | SL 6 Days | EL 13 Days
-    </p>
+<div class="card">
+<h2>Employee Master</h2>
+<p class="muted">Yearly Entitlement: CL 12 Days | SL 6 Days | EL 13 Days</p>
 
-    <h3 id="formTitle">Add New Employee</h3>
+<h3 id="formTitle">Add New Employee</h3>
 
-    <form id="employeeForm">
-      <input type="hidden" id="empRecordId">
+<form id="employeeForm">
+<input type="hidden" id="empRecordId">
 
-      <div class="grid">
-        <input id="empId" placeholder="Employee ID (e.g. PNS016)" required>
-        <input id="empName" placeholder="Employee Name" required>
-        <input id="empMobile" type="tel" placeholder="Mobile Number" required>
-        <input id="empDesignation" placeholder="Designation">
-        <div>
-          <label for="empJoining">Joining Date</label>
-          <input id="empJoining" type="date">
-        </div>
-      </div>
+<div class="grid">
+<input id="empId" placeholder="Employee ID (e.g. PNS016)" required>
+<input id="empName" placeholder="Employee Name" required>
+<input id="empMobile" type="tel" placeholder="Mobile Number" required>
+<input id="empDesignation" placeholder="Designation">
 
-      <button type="submit" class="primary" id="saveEmployeeBtn">
-        Save Employee
-      </button>
-      <button type="button" class="secondary hidden" id="cancelEditBtn"
-        onclick="resetEmployeeForm()">Cancel Edit</button>
-    </form>
+<div>
+<label for="empJoining">Joining Date</label>
+<input id="empJoining" type="date">
+</div>
 
-    <p id="employeeMessage"></p>
+<div>
+<label for="empWeeklyOff">Weekly Off</label>
+<select id="empWeeklyOff" required>
+<option value="Sunday">Sunday</option>
+<option value="Monday">Monday</option>
+<option value="Tuesday">Tuesday</option>
+<option value="Wednesday">Wednesday</option>
+<option value="Thursday">Thursday</option>
+<option value="Friday">Friday</option>
+<option value="Saturday">Saturday</option>
+</select>
+</div>
+</div>
 
-    <hr style="margin:24px 0">
+<button type="submit" class="primary" id="saveEmployeeBtn">Save Employee</button>
+<button type="button" class="secondary hidden" id="cancelEditBtn" onclick="resetEmployeeForm()">Cancel Edit</button>
+</form>
 
-    <h3>Employee List</h3>
-    <button class="primary" onclick="loadEmployees()">Refresh Employees</button>
-    <p id="employeeCount" class="muted"></p>
-    <div id="employeeList">Please login to load employees.</div>
-  </div>
+<p id="employeeMessage"></p>
+<hr style="margin:24px 0">
+
+<h3>Employee List</h3>
+<button class="primary" onclick="loadEmployees()">Refresh Employees</button>
+<p id="employeeCount" class="muted"></p>
+<div id="employeeList">Please login to load employees.</div>
+</div>
 
 </div>
 </div>
 
 <script>
-// SUPABASE PROJECT DETAILS
-const SUPABASE_URL = "https://unhboqbvyzdkvfxwnziz.supabase.co";
-const SUPABASE_KEY = "sb_publishable_93X8MqEXOysfk0ZTawCw_Q_MS8KpUbt";
+const SUPABASE_URL="https://unhboqbvyzdkvfxwnziz.supabase.co";
+const SUPABASE_KEY="sb_publishable_93X8MqEXOysfk0ZTawCw_Q_MS8KpUbt";
 
-const client = window.supabase.createClient(
-  SUPABASE_URL,
-  SUPABASE_KEY
-);
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 
-const loginBox = document.getElementById("loginBox");
-const dashboard = document.getElementById("dashboard");
-const message = document.getElementById("message");
-const requestList = document.getElementById("requestList");
-const employeeList = document.getElementById("employeeList");
-const employeeMessage = document.getElementById("employeeMessage");
+const loginBox=document.getElementById("loginBox");
+const dashboard=document.getElementById("dashboard");
+const message=document.getElementById("message");
+const requestList=document.getElementById("requestList");
+const employeeList=document.getElementById("employeeList");
+const employeeMessage=document.getElementById("employeeMessage");
 
-function setMessage(element, text, type = "") {
-  element.textContent = text;
-  element.className = type;
+function setMessage(element,text,type=""){
+element.textContent=text;
+element.className=type;
 }
 
-async function login() {
-  const email = document.getElementById("email").value.trim();
-  const password = document.getElementById("password").value;
-  const loginMessage = document.getElementById("loginMessage");
+async function login(){
+const email=document.getElementById("email").value.trim();
+const password=document.getElementById("password").value;
+const loginMessage=document.getElementById("loginMessage");
 
-  if (!email || !password) {
-    setMessage(loginMessage, "Please enter email and password.", "error");
-    return;
-  }
-
-  setMessage(loginMessage, "Logging in...");
-
-  const { error } = await client.auth.signInWithPassword({
-    email, password
-  });
-
-  if (error) {
-    setMessage(loginMessage, error.message, "error");
-    return;
-  }
-
-  loginBox.classList.add("hidden");
-  dashboard.classList.remove("hidden");
-  setMessage(message, "Login successful.", "success");
-
-  await Promise.all([loadRequests(), loadEmployees()]);
+if(!email||!password){
+setMessage(loginMessage,"Please enter email and password.","error");
+return;
 }
 
-// ALL ADMIN OPERATIONS GO THROUGH SECURE EDGE FUNCTION
-async function callAdmin(action, extra = {}) {
-  const { data, error } = await client.functions.invoke(
-    "leave-admin",
-    { body: { action, ...extra } }
-  );
+setMessage(loginMessage,"Logging in...");
+const {error}=await client.auth.signInWithPassword({email,password});
 
-  if (error) throw error;
-
-  if (!data || !data.success) {
-    throw new Error(data?.error || "Request failed");
-  }
-
-  return data;
+if(error){
+setMessage(loginMessage,error.message,"error");
+return;
 }
 
-// LEAVE REQUESTS
-async function loadRequests() {
-  requestList.textContent = "Loading requests...";
-  setMessage(message, "");
-
-  try {
-    const result = await callAdmin("list");
-    requestList.replaceChildren();
-
-    if (!result.requests || result.requests.length === 0) {
-      requestList.textContent = "No pending leave requests.";
-      return;
-    }
-
-    result.requests.forEach(item => {
-      const card = document.createElement("div");
-      card.className = "request";
-
-      const heading = document.createElement("h3");
-      heading.textContent = item.employee_name || "Employee";
-      card.appendChild(heading);
-
-      const details = [
-        "Request ID: " + (item.request_id || ""),
-        "Phone: " + (item.employee_phone || ""),
-        "Leave Type: " + (item.leave_type || ""),
-        "From: " + (item.from_date || ""),
-        "To: " + (item.to_date || ""),
-        "Reason: " + (item.reason || "Not provided"),
-        "Status: " + (item.status || "")
-      ];
-
-      details.forEach(line => {
-        const p = document.createElement("p");
-        p.textContent = line;
-        card.appendChild(p);
-      });
-
-      const approveButton = document.createElement("button");
-      approveButton.className = "approve";
-      approveButton.textContent = "Approve";
-      approveButton.onclick = () => decide(item.id, "approve");
-
-      const rejectButton = document.createElement("button");
-      rejectButton.className = "reject";
-      rejectButton.textContent = "Reject";
-      rejectButton.onclick = () => decide(item.id, "reject");
-
-      card.append(approveButton, rejectButton);
-      requestList.appendChild(card);
-    });
-  } catch (error) {
-    requestList.textContent = "";
-    setMessage(message, "Unable to load requests: " + error.message, "error");
-  }
+loginBox.classList.add("hidden");
+dashboard.classList.remove("hidden");
+setMessage(message,"Login successful.","success");
+await Promise.all([loadRequests(),loadEmployees()]);
 }
 
-async function decide(id, action) {
-  const label = action === "approve" ? "Approve" : "Reject";
-
-  if (!confirm("Are you sure you want to " + label + " this leave?")) {
-    return;
-  }
-
-  let rejectionReason;
-
-  if (action === "reject") {
-    rejectionReason = prompt("Enter rejection reason (optional):");
-    if (rejectionReason === null) return;
-  }
-
-  setMessage(message, "Processing decision...");
-
-  try {
-    const result = await callAdmin(action, {
-      requestId: id,
-      rejectionReason
-    });
-
-    let text = action === "approve"
-      ? "Leave approved."
-      : "Leave rejected.";
-
-    text += result.notification_sent
-      ? " WhatsApp notification sent."
-      : " WhatsApp notification could not be confirmed.";
-
-    setMessage(message, text, "success");
-    await loadRequests();
-  } catch (error) {
-    setMessage(message, "Decision failed: " + error.message, "error");
-  }
+async function callAdmin(action,extra={}){
+const {data,error}=await client.functions.invoke("leave-admin",{
+body:{action,...extra}
+});
+if(error)throw error;
+if(!data||!data.success)throw new Error(data?.error||"Request failed");
+return data;
 }
 
-// EMPLOYEE MASTER: LOAD
-async function loadEmployees() {
-  employeeList.textContent = "Loading employees...";
-  setMessage(employeeMessage, "");
+async function loadRequests(){
+requestList.textContent="Loading requests...";
+setMessage(message,"");
 
-  try {
-    const result = await callAdmin("employee_list");
-    const employees = result.employees || [];
+try{
+const result=await callAdmin("list");
+requestList.replaceChildren();
 
-    employeeList.replaceChildren();
-    document.getElementById("employeeCount").textContent =
-      "Total Employees: " + employees.length;
-
-    if (employees.length === 0) {
-      employeeList.textContent = "No employees found.";
-      return;
-    }
-
-    employees.forEach(emp => {
-      const card = document.createElement("div");
-      card.className = "employee";
-
-      const heading = document.createElement("h3");
-      heading.textContent =
-        (emp.employee_id || "") + " - " + (emp.employee_name || "");
-      card.appendChild(heading);
-
-      const details = [
-        "Mobile: " + (emp.mobile_number || ""),
-        "Designation: " + (emp.designation || "-"),
-        "Joining Date: " + (emp.joining_date || "-"),
-        "CL: " + emp.cl_entitlement + " | SL: " +
-          emp.sl_entitlement + " | EL: " + emp.el_entitlement
-      ];
-
-      details.forEach(line => {
-        const p = document.createElement("p");
-        p.textContent = line;
-        card.appendChild(p);
-      });
-
-      const status = document.createElement("p");
-      status.textContent = "Status: " + (emp.employment_status || "Unknown");
-      status.className =
-        emp.employment_status === "Active" ? "active" : "inactive";
-      card.appendChild(status);
-
-      const editButton = document.createElement("button");
-      editButton.className = "primary";
-      editButton.textContent = "Edit";
-      editButton.onclick = () => editEmployee(emp);
-
-      const statusButton = document.createElement("button");
-      statusButton.className = "warning";
-      statusButton.textContent =
-        emp.employment_status === "Active" ? "Set Inactive" : "Set Active";
-      statusButton.onclick = () => changeEmployeeStatus(
-        emp.id,
-        emp.employment_status === "Active" ? "Inactive" : "Active"
-      );
-
-      card.append(editButton, statusButton);
-      employeeList.appendChild(card);
-    });
-
-  } catch (error) {
-    employeeList.textContent = "";
-    setMessage(
-      employeeMessage,
-      "Unable to load employees: " + error.message,
-      "error"
-    );
-  }
+if(!result.requests||result.requests.length===0){
+requestList.textContent="No pending leave requests.";
+return;
 }
 
-// EMPLOYEE MASTER: ADD / UPDATE
-document.getElementById("employeeForm").addEventListener("submit", async function(e) {
-  e.preventDefault();
+result.requests.forEach(item=>{
+const card=document.createElement("div");
+card.className="request";
 
-  const id = document.getElementById("empRecordId").value;
-  const employeeId = document.getElementById("empId").value.trim();
-  const employeeName = document.getElementById("empName").value.trim();
-  const mobile = document.getElementById("empMobile").value.replace(/\D/g, "");
-  const designation = document.getElementById("empDesignation").value.trim();
-  const joiningDate = document.getElementById("empJoining").value;
+const heading=document.createElement("h3");
+heading.textContent=item.employee_name||"Employee";
+card.appendChild(heading);
 
-  if (!/^\d{10,15}$/.test(mobile)) {
-    setMessage(employeeMessage, "Enter a valid mobile number.", "error");
-    return;
-  }
-
-  const saveButton = document.getElementById("saveEmployeeBtn");
-  saveButton.disabled = true;
-
-  try {
-    setMessage(employeeMessage, "Saving employee...");
-
-    const payload = {
-      employee_id: employeeId,
-      employee_name: employeeName,
-      mobile_number: mobile,
-      designation,
-      joining_date: joiningDate
-    };
-
-    if (id) {
-      await callAdmin("employee_update", { id, ...payload });
-      setMessage(employeeMessage, "Employee updated successfully.", "success");
-    } else {
-      await callAdmin("employee_create", payload);
-      setMessage(employeeMessage, "Employee added successfully.", "success");
-    }
-
-    resetEmployeeForm();
-    await loadEmployees();
-
-  } catch (error) {
-    setMessage(employeeMessage, "Unable to save employee: " + error.message, "error");
-  } finally {
-    saveButton.disabled = false;
-  }
+[
+"Request ID: "+(item.request_id||""),
+"Phone: "+(item.employee_phone||""),
+"Leave Type: "+(item.leave_type||""),
+"From: "+(item.from_date||""),
+"To: "+(item.to_date||""),
+"Reason: "+(item.reason||"Not provided"),
+"Status: "+(item.status||"")
+].forEach(line=>{
+const p=document.createElement("p");
+p.textContent=line;
+card.appendChild(p);
 });
 
-// EDIT EMPLOYEE
-function editEmployee(emp) {
-  document.getElementById("empRecordId").value = emp.id;
-  document.getElementById("empId").value = emp.employee_id || "";
-  document.getElementById("empName").value = emp.employee_name || "";
-  document.getElementById("empMobile").value = emp.mobile_number || "";
-  document.getElementById("empDesignation").value = emp.designation || "";
-  document.getElementById("empJoining").value = emp.joining_date || "";
+const approveButton=document.createElement("button");
+approveButton.className="approve";
+approveButton.textContent="Approve";
+approveButton.onclick=()=>decide(item.id,"approve");
 
-  document.getElementById("formTitle").textContent = "Edit Employee";
-  document.getElementById("saveEmployeeBtn").textContent = "Update Employee";
-  document.getElementById("cancelEditBtn").classList.remove("hidden");
+const rejectButton=document.createElement("button");
+rejectButton.className="reject";
+rejectButton.textContent="Reject";
+rejectButton.onclick=()=>decide(item.id,"reject");
 
-  document.getElementById("employeeForm").scrollIntoView({
-    behavior: "smooth"
-  });
+card.append(approveButton,rejectButton);
+requestList.appendChild(card);
+});
+
+}catch(error){
+requestList.textContent="";
+setMessage(message,"Unable to load requests: "+error.message,"error");
+}
 }
 
-// RESET FORM
-function resetEmployeeForm() {
-  document.getElementById("employeeForm").reset();
-  document.getElementById("empRecordId").value = "";
-  document.getElementById("formTitle").textContent = "Add New Employee";
-  document.getElementById("saveEmployeeBtn").textContent = "Save Employee";
-  document.getElementById("cancelEditBtn").classList.add("hidden");
+async function decide(id,action){
+const label=action==="approve"?"Approve":"Reject";
+if(!confirm("Are you sure you want to "+label+" this leave?"))return;
+
+let rejectionReason;
+if(action==="reject"){
+rejectionReason=prompt("Enter rejection reason (optional):");
+if(rejectionReason===null)return;
 }
 
-// ACTIVE / INACTIVE
-async function changeEmployeeStatus(id, employmentStatus) {
-  if (!confirm("Change employee status to " + employmentStatus + "?")) {
-    return;
-  }
+setMessage(message,"Processing decision...");
 
-  try {
-    setMessage(employeeMessage, "Updating employee status...");
-
-    await callAdmin("employee_status", {
-      id,
-      employment_status: employmentStatus
-    });
-
-    setMessage(employeeMessage, "Employee status updated.", "success");
-    await loadEmployees();
-
-  } catch (error) {
-    setMessage(
-      employeeMessage,
-      "Unable to update status: " + error.message,
-      "error"
-    );
-  }
+try{
+const result=await callAdmin(action,{requestId:id,rejectionReason});
+let text=action==="approve"?"Leave approved.":"Leave rejected.";
+text+=result.notification_sent?" WhatsApp notification sent.":" WhatsApp notification could not be confirmed.";
+setMessage(message,text,"success");
+await loadRequests();
+}catch(error){
+setMessage(message,"Decision failed: "+error.message,"error");
+}
 }
 
-// LOGOUT
-async function logout() {
-  await client.auth.signOut();
-  dashboard.classList.add("hidden");
-  loginBox.classList.remove("hidden");
-  requestList.replaceChildren();
-  employeeList.textContent = "Please login to load employees.";
-  document.getElementById("employeeCount").textContent = "";
-  setMessage(message, "Logged out.");
-  resetEmployeeForm();
+async function loadEmployees(){
+employeeList.textContent="Loading employees...";
+setMessage(employeeMessage,"");
+
+try{
+const result=await callAdmin("employee_list");
+const employees=result.employees||[];
+employeeList.replaceChildren();
+
+document.getElementById("employeeCount").textContent="Total Employees: "+employees.length;
+
+if(employees.length===0){
+employeeList.textContent="No employees found.";
+return;
 }
 
-// RESTORE SESSION
-async function restoreSession() {
-  const { data } = await client.auth.getSession();
+employees.forEach(emp=>{
+const card=document.createElement("div");
+card.className="employee";
 
-  if (data.session) {
-    loginBox.classList.add("hidden");
-    dashboard.classList.remove("hidden");
-    await Promise.all([loadRequests(), loadEmployees()]);
-  }
+const heading=document.createElement("h3");
+heading.textContent=(emp.employee_id||"")+" - "+(emp.employee_name||"");
+card.appendChild(heading);
+
+[
+"Mobile: "+(emp.mobile_number||""),
+"Designation: "+(emp.designation||"-"),
+"Joining Date: "+(emp.joining_date||"-"),
+"Weekly Off: "+(emp.weekly_off||"Sunday"),
+"CL: "+emp.cl_entitlement+" | SL: "+emp.sl_entitlement+" | EL: "+emp.el_entitlement
+].forEach(line=>{
+const p=document.createElement("p");
+p.textContent=line;
+card.appendChild(p);
+});
+
+const status=document.createElement("p");
+status.textContent="Status: "+(emp.employment_status||"Unknown");
+status.className=emp.employment_status==="Active"?"active":"inactive";
+card.appendChild(status);
+
+const editButton=document.createElement("button");
+editButton.className="primary";
+editButton.textContent="Edit";
+editButton.onclick=()=>editEmployee(emp);
+
+const statusButton=document.createElement("button");
+statusButton.className="warning";
+statusButton.textContent=emp.employment_status==="Active"?"Set Inactive":"Set Active";
+statusButton.onclick=()=>changeEmployeeStatus(
+emp.id,
+emp.employment_status==="Active"?"Inactive":"Active"
+);
+
+card.append(editButton,statusButton);
+employeeList.appendChild(card);
+});
+
+}catch(error){
+employeeList.textContent="";
+setMessage(employeeMessage,"Unable to load employees: "+error.message,"error");
+}
+}
+
+document.getElementById("employeeForm").addEventListener("submit",async function(e){
+e.preventDefault();
+
+const id=document.getElementById("empRecordId").value;
+const employeeId=document.getElementById("empId").value.trim();
+const employeeName=document.getElementById("empName").value.trim();
+const mobile=document.getElementById("empMobile").value.replace(/\D/g,"");
+const designation=document.getElementById("empDesignation").value.trim();
+const joiningDate=document.getElementById("empJoining").value;
+const weeklyOff=document.getElementById("empWeeklyOff").value;
+
+if(!/^\d{10,15}$/.test(mobile)){
+setMessage(employeeMessage,"Enter a valid mobile number.","error");
+return;
+}
+
+const saveButton=document.getElementById("saveEmployeeBtn");
+saveButton.disabled=true;
+
+try{
+setMessage(employeeMessage,"Saving employee...");
+
+const payload={
+employee_id:employeeId,
+employee_name:employeeName,
+mobile_number:mobile,
+designation,
+joining_date:joiningDate,
+weekly_off:weeklyOff
+};
+
+if(id){
+await callAdmin("employee_update",{id,...payload});
+setMessage(employeeMessage,"Employee updated successfully.","success");
+}else{
+await callAdmin("employee_create",payload);
+setMessage(employeeMessage,"Employee added successfully.","success");
+}
+
+resetEmployeeForm();
+await loadEmployees();
+
+}catch(error){
+setMessage(employeeMessage,"Unable to save employee: "+error.message,"error");
+}finally{
+saveButton.disabled=false;
+}
+});
+
+function editEmployee(emp){
+document.getElementById("empRecordId").value=emp.id;
+document.getElementById("empId").value=emp.employee_id||"";
+document.getElementById("empName").value=emp.employee_name||"";
+document.getElementById("empMobile").value=emp.mobile_number||"";
+document.getElementById("empDesignation").value=emp.designation||"";
+document.getElementById("empJoining").value=emp.joining_date||"";
+document.getElementById("empWeeklyOff").value=emp.weekly_off||"Sunday";
+
+document.getElementById("formTitle").textContent="Edit Employee";
+document.getElementById("saveEmployeeBtn").textContent="Update Employee";
+document.getElementById("cancelEditBtn").classList.remove("hidden");
+
+document.getElementById("employeeForm").scrollIntoView({behavior:"smooth"});
+}
+
+function resetEmployeeForm(){
+document.getElementById("employeeForm").reset();
+document.getElementById("empRecordId").value="";
+document.getElementById("empWeeklyOff").value="Sunday";
+document.getElementById("formTitle").textContent="Add New Employee";
+document.getElementById("saveEmployeeBtn").textContent="Save Employee";
+document.getElementById("cancelEditBtn").classList.add("hidden");
+}
+
+async function changeEmployeeStatus(id,employmentStatus){
+if(!confirm("Change employee status to "+employmentStatus+"?"))return;
+
+try{
+setMessage(employeeMessage,"Updating employee status...");
+await callAdmin("employee_status",{id,employment_status:employmentStatus});
+setMessage(employeeMessage,"Employee status updated.","success");
+await loadEmployees();
+}catch(error){
+setMessage(employeeMessage,"Unable to update status: "+error.message,"error");
+}
+}
+
+async function logout(){
+await client.auth.signOut();
+dashboard.classList.add("hidden");
+loginBox.classList.remove("hidden");
+requestList.replaceChildren();
+employeeList.textContent="Please login to load employees.";
+document.getElementById("employeeCount").textContent="";
+setMessage(message,"Logged out.");
+resetEmployeeForm();
+}
+
+async function restoreSession(){
+const {data}=await client.auth.getSession();
+if(data.session){
+loginBox.classList.add("hidden");
+dashboard.classList.remove("hidden");
+await Promise.all([loadRequests(),loadEmployees()]);
+}
 }
 
 restoreSession();
