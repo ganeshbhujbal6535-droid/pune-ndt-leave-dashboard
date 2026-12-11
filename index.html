@@ -424,7 +424,7 @@ async function loadLeaveBalances(){
  body.innerHTML='<tr><td colspan="10" style="padding:12px">Loading...</td></tr>';status.textContent="Calculating approved leave for "+year+"...";status.className="muted";btn.disabled=true;
  try{
   const result=await callAdmin("leave_balance_list",{year});
-  const rows=result.balanceRows||result.balances||result.rows||[];body.replaceChildren();
+  const rows=result.balanceRows||result.balances||result.rows||result.employees||[];body.replaceChildren();
   if(!Array.isArray(rows)||!rows.length){body.innerHTML='<tr><td colspan="10" style="padding:12px">No balance records returned.</td></tr>';status.textContent="No balance rows found for "+year+".";return;}
   rows.forEach(row=>{
    const cu=balanceNum(row,["cl_used","clUsed"],0),ce=balanceNum(row,["cl_entitlement","clEntitlement"],12);
