@@ -45,3 +45,11 @@ Use the existing `employees` table as the authoritative employee identity source
 4. Daily attendance entry and correction history.
 5. Overtime approval.
 6. Attendance summary/export for payroll.
+
+
+## UI progress (2026-12-12)
+- Employee Master UI is connected to the existing `leave-admin` function for employee list/create/update/status actions.
+- Attendance UI currently provides an in-browser draft preview only: employee/date/shift/status/check-in/check-out/break and calculated hours/OT preview.
+- Attendance draft rows are not persisted and are cleared on refresh. The UI explicitly tells the user this.
+- Permanent attendance saving remains blocked until an isolated development database and a server-side owner-authorized attendance endpoint are available.
+- The current Supabase plan does not support database branching. Do not apply the migration to production just to activate the UI.
