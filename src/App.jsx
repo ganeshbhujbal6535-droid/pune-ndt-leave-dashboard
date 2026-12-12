@@ -13,6 +13,7 @@ const items=[
 ["finance","Accounts & Invoices","Finance",BadgeIndianRupee,"Preview"],
 ["customers","Customers & Sites","Operations",BriefcaseBusiness,"Preview"],
 ["rtjobs","RT Job Management","Operations",Factory,"Preview"],
+["jobcost","RT Job Costing & Profitability","Operations",BadgeIndianRupee,"Implemented"],
 ["reports","RT Reports & QC","Operations",FileText,"Preview"],
 ["inventory","Inventory & Equipment","Operations",Package,"Preview"],
 ["settings","Settings & Access","Administration",Settings,"Preview"]
@@ -504,7 +505,8 @@ function ManagementDashboard({client,mode="dashboard"}){
    ["Incentives","Approved Amount",data.incentives.approved_amount],["Incentives","Films",data.incentives.films],
    ["RT Operations","Jobs",data.operations.jobs],["RT Operations","RT Reports",data.operations.rt_reports],
    ["Invoices","Total",data.invoices.total],["Invoices","Outstanding",data.invoices.outstanding]];
-  const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
+  const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
+");
   const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="PNS_Management_Report_"+data.month+".csv";a.click();URL.revokeObjectURL(url);
  }
@@ -542,6 +544,54 @@ function ManagementDashboard({client,mode="dashboard"}){
  </div>;
 }
 
+
+function RTJobCostingWorkspace({client}){
+ const [jobs,setJobs]=useState([]),[employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
+ const [jobNo,setJobNo]=useState(""),[entryType,setEntryType]=useState("Cost"),[category,setCategory]=useState("Film Consumption");
+ const [date,setDate]=useState(new Date().toLocaleDateString("en-CA")),[description,setDescription]=useState(""),[quantity,setQuantity]=useState("1"),[unit,setUnit]=useState("Nos"),[rate,setRate]=useState("0"),[employee,setEmployee]=useState(""),[reference,setReference]=useState(""),[remarks,setRemarks]=useState("");
+ const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
+ const costCategories=["Film Consumption","Source Loading","Labour","Travel / Conveyance","Vehicle / Fuel","Accommodation","Other Cost"];
+ const revenueCategories=["Service Revenue","Other Revenue"];
+ async function load(){setLoading(true);setNotice("");try{const [r,e]=await Promise.all([client.functions.invoke("erp-admin",{body:{action:"rt_job_costing_list"}}),client.functions.invoke("erp-admin",{body:{action:"employee_list"}})]);if(r.error)throw r.error;if(!r.data?.success)throw new Error(r.data?.error||"Costing list failed");if(e.error)throw e.error;if(!e.data?.success)throw new Error(e.data?.error||"Employee list failed");setJobs(r.data.jobs||[]);setEmployees((e.data.employees||[]).filter(x=>x.employment_status==="Active"));if(!jobNo&&r.data.jobs?.[0])setJobNo(r.data.jobs[0].job_number);}catch(e){setNotice("Job Costing लोड झाले नाही: "+e.message);}finally{setLoading(false);}}
+ useEffect(()=>{load();},[client]);
+ const selected=jobs.find(x=>x.job_number===jobNo);
+ const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
+ async function save(e){e.preventDefault();setSaving(true);setNotice("");try{const {data,error}=await client.functions.invoke("erp-admin",{body:{action:"rt_job_cost_save",job_number:jobNo,entry_date:date,entry_type:entryType,category,description,quantity:Number(quantity),unit,rate:Number(rate),employee_code:employee||null,reference_number:reference,remarks}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Entry save failed");setDescription("");setQuantity("1");setRate("0");setReference("");setRemarks("");await load();setNotice("Job Cost / Revenue नोंद Database मध्ये सेव्ह झाली.");}catch(e){setNotice("Entry सेव्ह झाली नाही: "+e.message);}finally{setSaving(false);}}
+ function csv(){const rows=[["Job No","Project","Status","Film Qty","Reshoot Qty","Costs","Revenue","Profit / Loss"],...jobs.map(x=>[x.job_number,x.project_name,x.status,x.film_quantity,x.reshoot_quantity,x.cost_total,x.revenue_total,x.profit_loss])];const content=rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
+");const blob=new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="PNS_RT_Job_Profitability.csv";a.click();URL.revokeObjectURL(url);}
+ return <div style={{display:"grid",gap:16}}>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>RT Job Costing & Profitability</h2><p className="muted" style={{margin:0}}>Job-wise Film Consumption, Reshoot, Source Loading, Labour, Travel, Revenue आणि Profit/Loss.</p></div><button className="secondary" onClick={load} disabled={loading}>Refresh</button></div>
+   <form onSubmit={save} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginTop:16}}>
+    <label>RT Job Number<select style={field} required value={jobNo} onChange={e=>setJobNo(e.target.value)}><option value="">Select Job</option>{jobs.map(x=><option key={x.id} value={x.job_number}>{x.job_number} — {x.project_name||""}</option>)}</select></label>
+    <label>Entry Type<select style={field} value={entryType} onChange={e=>{const t=e.target.value;setEntryType(t);setCategory(t==="Cost"?costCategories[0]:revenueCategories[0]);}}><option>Cost</option><option>Revenue</option></select></label>
+    <label>Category<select style={field} value={category} onChange={e=>setCategory(e.target.value)}>{(entryType==="Cost"?costCategories:revenueCategories).map(x=><option key={x}>{x}</option>)}</select></label>
+    <label>Date<input style={field} type="date" required value={date} onChange={e=>setDate(e.target.value)}/></label>
+    <label>Description<input style={field} required maxLength={200} value={description} onChange={e=>setDescription(e.target.value)} placeholder="e.g. D7 film packet / source loading"/></label>
+    <label>Quantity<input style={field} type="number" min="0.001" step="0.001" required value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
+    <label>Unit<input style={field} required value={unit} onChange={e=>setUnit(e.target.value)} placeholder="Nos / Packet / Km / Hr"/></label>
+    <label>Rate (₹)<input style={field} type="number" min="0" step="0.01" required value={rate} onChange={e=>setRate(e.target.value)}/></label>
+    <label>Employee (optional)<select style={field} value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">Not Applicable</option>{employees.map(x=><option key={x.employee_id} value={x.employee_id}>{x.employee_id} — {x.employee_name}</option>)}</select></label>
+    <label>Reference No.<input style={field} value={reference} onChange={e=>setReference(e.target.value)} placeholder="Bill / Voucher / Film issue"/></label>
+    <label>Remarks<input style={field} value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>
+    <div style={{display:"flex",alignItems:"end",gap:10,flexWrap:"wrap"}}><b>Entry Amount: {money((Number(quantity)||0)*(Number(rate)||0))}</b><button type="submit" disabled={saving||!jobNo}>{saving?"Saving...":"Save Entry"}</button></div>
+   </form>{notice&&<p role="status">{notice}</p>}
+  </section>
+  {selected&&<section className="stats">
+   <article className="stat"><div className="stat-head">Total Job Cost</div><b>{money(selected.cost_total)}</b><small>Cost ledger</small></article>
+   <article className="stat"><div className="stat-head">Job Revenue</div><b>{money(selected.revenue_total)}</b><small>Manually recorded service revenue</small></article>
+   <article className="stat"><div className="stat-head">Profit / Loss</div><b>{money(selected.profit_loss)}</b><small>Revenue minus recorded costs</small></article>
+   <article className="stat"><div className="stat-head">Film / Reshoot</div><b>{selected.film_quantity} / {selected.reshoot_quantity}</b><small>RT film entries · {selected.rt_report_count} reports</small></article>
+  </section>}
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Job-wise Profitability Register</h3><p className="muted">Profit/Loss हे फक्त ERP मध्ये नोंदवलेल्या Revenue आणि Cost वर आधारित आहे.</p></div><button className="secondary" onClick={csv} disabled={!jobs.length}>Export CSV</button></div>
+   {loading?<p>Job Costing लोड होत आहे...</p>:jobs.length===0?<p className="muted">RT Jobs उपलब्ध नाहीत. आधी RT Job Management मध्ये Job तयार करा.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:950}}><thead><tr>{["Job No.","Project","Status","Films","Reshoots","Stock Issue","Cost","Revenue","Profit / Loss","Action"].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{jobs.map(x=><tr key={x.id}>{[x.job_number,x.project_name,x.status,x.film_quantity,x.reshoot_quantity,x.stock_issue_quantity,money(x.cost_total),money(x.revenue_total),money(x.profit_loss)].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}<td><button className="secondary" onClick={()=>setJobNo(x.job_number)}>View</button></td></tr>)}</tbody></table></div>}
+  </section>
+  {selected&&<section className="columns">
+   <article className="panel"><h3>Selected Job — Cost / Revenue Ledger</h3>{selected.cost_entries?.length?<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>{["Date","Type","Category","Description","Qty","Rate","Amount"].map(x=><th key={x} style={{textAlign:"left",padding:8}}>{x}</th>)}</tr></thead><tbody>{selected.cost_entries.map(x=><tr key={x.id}>{[x.entry_date,x.entry_type,x.category,x.description,x.quantity+" "+x.unit,money(x.rate),money(x.amount)].map((v,i)=><td key={i} style={{padding:8,borderTop:"1px solid var(--border,#eee)"}}>{v}</td>)}</tr>)}</tbody></table></div>:<p className="muted">Cost / Revenue entry नाही.</p>}</article>
+   <article className="panel"><h3>Film Consumption & Reshoot</h3>{selected.film_entries?.length?selected.film_entries.map((x,i)=><div className="module" key={i}><b>{x.film_type||"Film"} · {x.film_size||"Size N/A"}<small>{x.exposure_date||"—"} · {x.reshoot_reason||"No reshoot remark"}</small></b><em>{x.film_quantity} films · Reshoot {x.reshoot_quantity}</em></div>):<p className="muted">Film entries उपलब्ध नाहीत.</p>}<h3>RT Reports</h3>{selected.rt_reports?.length?selected.rt_reports.map(x=><div className="module" key={x.id}><b>{x.report_number}</b><em>{x.overall_result}</em></div>):<p className="muted">Linked RT Reports नाहीत.</p>}</article>
+  </section>}
+ </div>;
+}
+
 function App(){
  const [active,setActive]=useState("dashboard"),[session,setSession]=useState(null),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[search,setSearch]=useState(""),[menu,setMenu]=useState(false);
  useEffect(()=>{if(!supabase)return;let alive=true;supabase.auth.getSession().then(({data})=>{if(alive)setSession(data.session)});const {data}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>{alive=false;data.subscription.unsubscribe()}},[]);
@@ -554,6 +604,6 @@ function App(){
  <aside className={menu?"sidebar open":"sidebar"}><div className="brand"><div className="logo"><Factory/></div><div><b>PUNE NDT</b><small>SERVICES · ERP</small></div><button className="close" onClick={()=>setMenu(false)}><X/></button></div><div className="workspace"><i/> Company Workspace</div><nav>{groups.map(g=><section key={g}><p>{g}</p>{items.filter(x=>x[2]===g&&x[1].toLowerCase().includes(search.toLowerCase())).map(x=>{const Icon=x[3];return <button key={x[0]} className={active===x[0]?"nav active":"nav"} onClick={()=>{setActive(x[0]);setMenu(false)}}><Icon size={17}/>{x[1]}{x[0]==="leave"&&<i className="dot"/>}</button>})}</section>)}</nav><div className="side-foot"><ShieldCheck size={16}/> Owner workspace<button className="nav" onClick={signOut}><LogOut size={17}/> Sign out</button></div></aside>
  <main className="main"><header><button className="hamb" onClick={()=>setMenu(true)}><Menu/></button><div className="breadcrumb">Pune NDT Services <span>/</span> {current[1]}</div><div className="search"><Search size={16}/><input placeholder="Filter modules" value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="avatar">GB</div></header>
  <div className="content"><div className="page-head"><div><p className="eyebrow">COMPANY OVERVIEW</p><h1>{current[1]}</h1><p className="muted">{active==="dashboard"?"Your business operations at a glance.":"Module workspace and implementation status."}</p></div><span className={current[4]==="Active"||current[4]==="Existing module"?"pill ready":"pill"}>{current[4]}</span></div>
- {active==="dashboard"?<ManagementDashboard client={supabase}/>:active==="management"?<ManagementDashboard client={supabase} mode="reports"/>:active==="hr"?<EmployeeMaster client={supabase}/>:active==="attendance"?<AttendanceWorkspace client={supabase}/>:active==="incentives"?<IncentiveWorkspace client={supabase}/>:active==="payroll"?<PayrollWorkspace client={supabase}/>:active==="finance"?<AccountsWorkspace client={client}/>:active==="rtjobs"?<RTJobWorkspace client={supabase}/>:active==="reports"?<RTReportsWorkspace client={supabase}/>:active==="inventory"?<InventoryWorkspace client={supabase}/>:active==="customers"?<CustomersWorkspace/>:active==="settings"?<SettingsWorkspace/>:<section className="panel placeholder"><div className="placeholder-icon"><ClipboardList/></div><h2>{current[1]}</h2><p>This module is included in the ERP build plan. Its screens, database tables, permissions and workflows will be implemented and tested in the development branch before production release.</p><div><span>Module status</span><b>{current[4]}</b></div><div><span>Environment</span><b>Development branch only</b></div></section>}
+ {active==="dashboard"?<ManagementDashboard client={supabase}/>:active==="management"?<ManagementDashboard client={supabase} mode="reports"/>:active==="hr"?<EmployeeMaster client={supabase}/>:active==="attendance"?<AttendanceWorkspace client={supabase}/>:active==="incentives"?<IncentiveWorkspace client={supabase}/>:active==="payroll"?<PayrollWorkspace client={supabase}/>:active==="finance"?<AccountsWorkspace client={client}/>:active==="rtjobs"?<RTJobWorkspace client={supabase}/>:active==="jobcost"?<RTJobCostingWorkspace client={supabase}/>:active==="reports"?<RTReportsWorkspace client={supabase}/>:active==="inventory"?<InventoryWorkspace client={supabase}/>:active==="customers"?<CustomersWorkspace/>:active==="settings"?<SettingsWorkspace/>:<section className="panel placeholder"><div className="placeholder-icon"><ClipboardList/></div><h2>{current[1]}</h2><p>This module is included in the ERP build plan. Its screens, database tables, permissions and workflows will be implemented and tested in the development branch before production release.</p><div><span>Module status</span><b>{current[4]}</b></div><div><span>Environment</span><b>Development branch only</b></div></section>}
  <footer>© {new Date().getFullYear()} Pune NDT Services <span>ERP V2 · Development build</span></footer></div></main></div>
 }
