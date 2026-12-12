@@ -66,13 +66,13 @@ Deno.serve(async(req:Request)=>{
     const input=String(m.text?.body??"").trim();
     if(input==="1"){
      if(!ctx.allowed){await send(m.from,prompt("Attendance is accepted only in the configured shift window: Day 09:00–21:00, Night 21:00–09:00."));continue;}
-     await db.from("whatsapp_attendance_sessions").upsert({phone_number:sender,employee_id:emp.employee_id,state:"in_waiting_location",team_films:null,updated_at:new Date().toISOString()});
+     await db.from("whatsapp_attendance_sessions").upsert({phone_number:sender,employee_id:emp.employee_id,state:"in_waiting_location",team_films:null,personal_films:null,shift_code:ctx.shift,work_date:ctx.workDate,updated_at:new Date().toISOString()});
      await send(m.from,prompt("IN request received for "+emp.employee_name+". Please share your current WhatsApp location. GPS must be enabled. Attendance is accepted within "+RADIUS+" metres of office."));
      continue;
     }
     if(input==="2"){
      if(!ctx.allowed){await send(m.from,prompt("OUT is accepted only in Day 09:00–21:00 or Night 21:00–09:00 shift."));continue;}
-     await db.from("whatsapp_attendance_sessions").upsert({phone_number:sender,employee_id:emp.employee_id,state:"out_waiting_team_films",team_films:null,updated_at:new Date().toISOString()});
+     await db.from("whatsapp_attendance_sessions").upsert({phone_number:sender,employee_id:emp.employee_id,state:"out_waiting_team_films",team_films:null,personal_films:null,shift_code:ctx.shift,work_date:ctx.workDate,updated_at:new Date().toISOString()});
      await send(m.from,prompt("Enter Total Expo. Team (integer). If not applicable, send 0."));
      continue;
     }
@@ -96,7 +96,7 @@ Deno.serve(async(req:Request)=>{
     if(!Number.isFinite(lat)||!Number.isFinite(lng)||lat < -90||lat>90||lng < -180||lng>180){await send(m.from,prompt("Invalid GPS location. Please share WhatsApp current location again."));continue;}
     const dist=distanceM(OFFICE_LAT,OFFICE_LNG,lat,lng);
     if(dist>RADIUS){await send(m.from,prompt("Attendance blocked: you are "+dist+" metres from office. Allowed radius: "+RADIUS+" metres."));continue;}
-    const fresh=shiftContext();if(!fresh.allowed){await send(m.from,prompt("Shift window ended. Contact Owner for correction."));continue;}
+    const fresh={allowed:true,shift:session.shift_code,workDate:session.work_date};if(!fresh.shift||!fresh.workDate){await send(m.from,prompt("Attendance session expired. Please start again or contact Owner."));continue;}
     if(session.state==="in_waiting_location"){
      const {error}=await db.from("attendance_records").insert({employee_id:emp.employee_id,work_date:fresh.workDate,shift_code:fresh.shift,in_at:new Date().toISOString(),in_lat:lat,in_lng:lng,in_distance_m:dist,status:"present",source:"whatsapp"});
      if(error){await send(m.from,prompt(error.code==="23505"?"IN already recorded for this shift. Contact Owner if correction is needed.":"Unable to save IN. Contact Owner."));continue;}
@@ -104,7 +104,7 @@ Deno.serve(async(req:Request)=>{
      await send(m.from,prompt("IN recorded successfully. "+emp.employee_name+" | "+fresh.workDate+" | "+fresh.shift+" | Distance "+dist+" m."));
     }else{
      const team=Number(session.team_films??0);
-     const {data:row,error}=await db.from("attendance_records").update({out_at:new Date().toISOString(),out_lat:lat,out_lng:lng,out_distance_m:dist,total_expo_team:team,total_expo_personal:Number(session.personal_films??0),updated_at:new Date().toISOString()}).eq("employee_id",emp.employee_id).eq("work_date",fresh.workDate).eq("shift_code",fresh.shift).is("out_at",null).select("id").maybeSingle();
+     const {data:row,error}=await db.from("attendance_records").update({out_at:new Date().toISOString(),out_lat:lat,out_lng:lng,out_distance_m:dist,total_expo_team:team,total_expo_personal:Number(session.personal_films??0),updated_at:new Date().toISOString()}).eq("employee_id",emp.employee_id).eq("work_date",session.work_date).eq("shift_code",session.shift_code).is("out_at",null).select("id").maybeSingle();
      if(error||!row){await send(m.from,prompt("OUT not saved. Matching IN was not found or OUT is already recorded. Contact Owner."));continue;}
      await db.from("whatsapp_attendance_sessions").update({state:"idle",team_films:null,updated_at:new Date().toISOString()}).eq("phone_number",sender);
      await send(m.from,prompt("OUT recorded successfully. Team Expo: "+team+" | Personal Expo: "+Number(session.personal_films??0)+" | Distance "+dist+" m."));
