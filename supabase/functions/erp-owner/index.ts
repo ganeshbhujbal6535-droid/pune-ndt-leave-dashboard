@@ -471,7 +471,7 @@ Deno.serve(async (req: Request) => {
     if(body.action==="expense_create") {
       const category=clean(body.category,80),description=clean(body.description,500),amount=Number(body.amount),gst=Number(body.gst_amount)||0;
       if(!category||!description||!Number.isFinite(amount)||amount<0||!Number.isFinite(gst)||gst<0)return json({success:false,error:"Expense category, description and valid amount required"},400);
-      const row={expense_date:body.expense_date||new Date().toISOString().slice(0,10),category,description,vendor_party_id:clean(body.vendor_party_id,50)||null,amount,gst_amount:gst,payment_mode:clean(body.payment_mode,30)||null,reference_no:clean(body.reference_no,100)||null,rt_job_id:clean(body.rt_job_id,50)||null,payment_mode:["Cash","Bank Transfer","UPI","Cheque","Other"].includes(body.payment_mode)?body.payment_mode:null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const row={expense_date:body.expense_date||new Date().toISOString().slice(0,10),category,description,vendor_party_id:clean(body.vendor_party_id,50)||null,amount,gst_amount:gst,reference_no:clean(body.reference_no,100)||null,rt_job_id:clean(body.rt_job_id,50)||null,payment_mode:["Cash","Bank Transfer","UPI","Cheque","Other"].includes(body.payment_mode)?body.payment_mode:null,remarks:clean(body.remarks,500)||null,created_by:actor};
       const {data,error}=await admin.from("erp_expenses").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save expense"},500);
       const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"expense",entity_id:data.id,action:"created",new_values:row,changed_by:actor});if(a)return json({success:false,error:"Expense saved, audit log failed"},500);
       return json({success:true,expense:data},201);
@@ -489,7 +489,7 @@ Deno.serve(async (req: Request) => {
       return json({success:true,rate:data},201);
     }
     if(body.action==="incentive_preview") {
-      const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map(x=>clean(x,30)).filter(Boolean))].sort():[];
+      const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map((x:unknown)=>clean(x,30)).filter(Boolean))].sort():[];
       if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Enter date, film count and correct number of employees"},400);
       const {data:rate,error:rateError}=await admin.from("pns_incentive_rates").select("*").lte("effective_from",date).order("effective_from",{ascending:false}).limit(1).maybeSingle();
       if(rateError||!rate)return json({success:false,error:"No incentive rate is configured for this date"},409);
@@ -625,7 +625,7 @@ Deno.serve(async (req: Request) => {
         else kmpl.push({vehicle_number:v.vehicle_number,km_per_litre:null,note:"Record at least two full-tank fills to calculate mileage"});
       }
       const jobCosts=new Map();
-      const addJobCost=(jobId,kind,amount)=>{if(!jobId)return;const x=jobCosts.get(jobId)||{fuel:0,maintenance:0,other_expenses:0,total:0};x[kind]+=Number(amount||0);x.total+=Number(amount||0);jobCosts.set(jobId,x);};
+      const addJobCost=(jobId:string|null,kind:"fuel"|"maintenance"|"other_expenses",amount:number)=>{if(!jobId)return;const x=jobCosts.get(jobId)||{fuel:0,maintenance:0,other_expenses:0,total:0};x[kind]+=Number(amount||0);x.total+=Number(amount||0);jobCosts.set(jobId,x);};
       for(const x of fuel.data??[])addJobCost(x.rt_job_id,"fuel",x.amount);
       for(const x of services.data??[])addJobCost(x.rt_job_id,"maintenance",x.amount);
       for(const x of expenses.data??[])addJobCost(x.rt_job_id,"other_expenses",x.amount);
@@ -634,12 +634,12 @@ Deno.serve(async (req: Request) => {
       if(jobIds.length){const {data,error}=await admin.from("rt_jobs").select("id,job_no,customer_name,site_name").in("id",jobIds);if(error)return json({success:false,error:"Unable to load RT job cost details"},500);jobsById=new Map((data??[]).map(x=>[x.id,x]));}
       const jobCostRows=[...jobCosts.entries()].map(([id,cost])=>({...jobsById.get(id),...cost})).sort((a,b)=>b.total-a.total);
       const cashBank={Cash:0,"Bank Transfer":0,UPI:0,Cheque:0,Other:0,Unspecified:0};
-      for(const x of [...(fuel.data??[]),...(services.data??[])])cashBank[x.payment_mode||"Unspecified"]+=Number(x.amount||0);
+      for(const x of [...(fuel.data??[]),...(services.data??[])]){const mode=String(x.payment_mode||"Unspecified");if(Object.prototype.hasOwnProperty.call(cashBank,mode))cashBank[mode as keyof typeof cashBank]+=Number(x.amount||0);else cashBank.Unspecified+=Number(x.amount||0);}
       return json({success:true,alerts,kmpl,job_costs:jobCostRows,cash_bank_vehicle_expenses:cashBank,vehicles:vehicles.data??[],fuel:fuel.data??[],services:services.data??[],general_expenses:expenses.data??[]});
     }
     if(body.action==="cash_bank_expense_report") {
       const from=clean(body.from_date,10),to=clean(body.to_date,10);
-      const validDate=x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x);
+      const validDate=(x:string)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x);
       const [general,fuel,service]=await Promise.all([
         admin.from("erp_expenses").select("id,expense_date,category,description,amount,payment_mode,reference_no,rt_job_id,rt_jobs(job_no,customer_name)").order("expense_date",{ascending:false}).limit(3000),
         admin.from("pns_vehicle_fuel_logs").select("id,fuel_date,amount,payment_mode,receipt_number,rt_job_id,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("fuel_date",{ascending:false}).limit(3000),
@@ -648,11 +648,11 @@ Deno.serve(async (req: Request) => {
       if(general.error||fuel.error||service.error)return json({success:false,error:"Unable to load cash/bank expenses. Apply migrations 011 and 012."},500);
       const rows=[
         ...(general.data??[]).map(x=>({date:x.expense_date,source:"General Expense",category:x.category,description:x.description,amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.reference_no||"",job:x.rt_jobs?.job_no||"",vehicle:""})),
-        ...(fuel.data??[]).map(x=>({date:x.fuel_date,source:"Vehicle Fuel",category:"Fuel",description:x.pns_vehicles?.vehicle_number||"Vehicle fuel",amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.receipt_number||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""})),
-        ...(service.data??[]).map(x=>({date:x.service_date,source:"Vehicle Maintenance",category:x.service_type,description:x.description,amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.invoice_reference||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""}))
+        ...fuelRows.map((x:any)=>({date:x.fuel_date,source:"Vehicle Fuel",category:"Fuel",description:x.pns_vehicles?.vehicle_number||"Vehicle fuel",amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.receipt_number||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""})),
+        ...serviceRows.map((x:any)=>({date:x.service_date,source:"Vehicle Maintenance",category:x.service_type,description:x.description,amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.invoice_reference||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""}))
       ].filter(x=>(!validDate(from)||x.date>=from)&&(!validDate(to)||x.date<=to)).sort((a,b)=>b.date.localeCompare(a.date));
       const totals={Cash:0,"Bank Transfer":0,UPI:0,Cheque:0,Other:0,Unspecified:0};
-      for(const x of rows)totals[x.payment_mode]=(totals[x.payment_mode]||0)+x.amount;
+      for(const x of rows){const mode=String(x.payment_mode||"Unspecified");if(Object.prototype.hasOwnProperty.call(totals,mode))totals[mode as keyof typeof totals]+=x.amount;else totals.Unspecified+=x.amount;}
       return json({success:true,rows,totals,total:rows.reduce((a,x)=>a+x.amount,0),from_date:validDate(from)?from:null,to_date:validDate(to)?to:null});
     }
     if(body.action==="dashboard_summary") {
