@@ -476,6 +476,53 @@ Deno.serve(async (req: Request) => {
       const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"expense",entity_id:data.id,action:"created",new_values:row,changed_by:actor});if(a)return json({success:false,error:"Expense saved, audit log failed"},500);
       return json({success:true,expense:data},201);
     }
+    if(body.action==="incentive_rates_list") {
+      const {data,error}=await admin.from("pns_incentive_rates").select("*").order("effective_from",{ascending:false});
+      if(error)return json({success:false,error:"Unable to load incentive rates. Apply migration 009."},500);
+      return json({success:true,rates:data??[]});
+    }
+    if(body.action==="incentive_rate_create") {
+      const effective=clean(body.effective_from,10),threshold=Number(body.team_free_films),teamRate=Number(body.team_rate_per_film),singleRate=Number(body.single_rate_per_film);
+      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(effective)||!Number.isInteger(threshold)||threshold<0||!Number.isFinite(teamRate)||teamRate<0||!Number.isFinite(singleRate)||singleRate<0)return json({success:false,error:"Enter a valid effective date and non-negative incentive rates"},400);
+      const {data,error}=await admin.from("pns_incentive_rates").insert({effective_from:effective,team_free_films:threshold,team_rate_per_film:teamRate,single_rate_per_film:singleRate,created_by:actor}).select("*").single();
+      if(error)return json({success:false,error:"Unable to save rate. Effective date may already exist."},409);
+      return json({success:true,rate:data},201);
+    }
+    if(body.action==="incentive_preview") {
+      const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map(x=>clean(x,30)).filter(Boolean))].sort():[];
+      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Enter date, film count and correct number of employees"},400);
+      const {data:rate,error:rateError}=await admin.from("pns_incentive_rates").select("*").lte("effective_from",date).order("effective_from",{ascending:false}).limit(1).maybeSingle();
+      if(rateError||!rate)return json({success:false,error:"No incentive rate is configured for this date"},409);
+      const {data:employees,error:empError}=await admin.from("employees").select("employee_id,employee_name,employment_status").in("employee_id",ids);
+      if(empError||!employees||employees.length!==ids.length||employees.some(x=>x.employment_status!=="Active"))return json({success:false,error:"Select active registered employees only"},400);
+      const perEmployee=mode==="Team"?Math.max(0,films-rate.team_free_films)*Number(rate.team_rate_per_film):films*Number(rate.single_rate_per_film);
+      return json({success:true,exposure_date:date,operation_mode:mode,film_count:films,rate,employees:employees.map(x=>({employee_id:x.employee_id,employee_name:x.employee_name,amount:Math.round(perEmployee*100)/100})),amount_per_employee:Math.round(perEmployee*100)/100,total_incentive:Math.round(perEmployee*ids.length*100)/100,free_films:mode==="Team"?rate.team_free_films:0});
+    }
+    if(body.action==="incentive_entry_create") {
+      const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map(x=>clean(x,30)).filter(Boolean))].sort():[],jobId=clean(body.rt_job_id,50)||null;
+      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Invalid incentive entry details"},400);
+      const {data:rate,error:rateError}=await admin.from("pns_incentive_rates").select("*").lte("effective_from",date).order("effective_from",{ascending:false}).limit(1).maybeSingle();
+      if(rateError||!rate)return json({success:false,error:"No incentive rate configured for exposure date"},409);
+      const {data:employees,error:empError}=await admin.from("employees").select("employee_id,employee_name,employment_status").in("employee_id",ids);
+      if(empError||!employees||employees.length!==ids.length||employees.some(x=>x.employment_status!=="Active"))return json({success:false,error:"Select active registered employees only"},400);
+      if(jobId){const {data:job,error:jobError}=await admin.from("rt_jobs").select("id").eq("id",jobId).maybeSingle();if(jobError||!job)return json({success:false,error:"RT Job not found"},404);}
+      const perEmployee=mode==="Team"?Math.max(0,films-rate.team_free_films)*Number(rate.team_rate_per_film):films*Number(rate.single_rate_per_film),total=Math.round(perEmployee*ids.length*100)/100;
+      const snapshot={rate_id:rate.id,effective_from:rate.effective_from,team_free_films:rate.team_free_films,team_rate_per_film:rate.team_rate_per_film,single_rate_per_film:rate.single_rate_per_film,employees:employees.map(x=>({employee_id:x.employee_id,employee_name:x.employee_name,amount:Math.round(perEmployee*100)/100}))};
+      const row={exposure_date:date,rt_job_id:jobId,operation_mode:mode,film_count:films,employee_ids:ids,free_threshold:mode==="Team"?rate.team_free_films:0,rate_per_film:mode==="Team"?rate.team_rate_per_film:rate.single_rate_per_film,amount_per_employee:Math.round(perEmployee*100)/100,total_incentive:total,calculation_snapshot:snapshot,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("pns_incentive_entries").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Duplicate entry or unable to save incentive record"},409);
+      const {error:a}=await admin.from("pns_incentive_audit_log").insert({entry_id:data.id,action:"created",new_values:row,changed_by:actor});
+      if(a)return json({success:false,error:"Incentive saved but audit log failed"},500);
+      return json({success:true,entry:data},201);
+    }
+    if(body.action==="incentive_entry_list") {
+      const from=clean(body.from_date,10),to=clean(body.to_date,10);
+      let q=admin.from("pns_incentive_entries").select("*,rt_jobs(job_no,customer_name)").order("exposure_date",{ascending:false}).limit(1000);
+      if(/^\\d{4}-\\d{2}-\\d{2}$/.test(from))q=q.gte("exposure_date",from);
+      if(/^\\d{4}-\\d{2}-\\d{2}$/.test(to))q=q.lte("exposure_date",to);
+      const {data,error}=await q;if(error)return json({success:false,error:"Unable to load incentive register"},500);
+      return json({success:true,entries:data??[]});
+    }
     if(body.action==="dashboard_summary") {
       const today=new Date().toISOString().slice(0,10),monthStart=today.slice(0,7)+"-01";
       const [{data:jobs},{data:films},{data:invoices},{data:expenses},{data:stock},{data:leave},{data:employees}]=await Promise.all([
