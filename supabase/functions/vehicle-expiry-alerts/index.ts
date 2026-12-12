@@ -27,8 +27,12 @@ Deno.serve(async(req)=>{
   const days=Math.round((Date.parse(expiry+"T00:00:00Z")-Date.parse(dateOnly(today)+"T00:00:00Z"))/86400000);
   if(![30,15,7,0].includes(days))continue;
   const stage=days;
-  const {data:claim,error:claimError}=await db.from("pns_vehicle_expiry_alert_log").insert({vehicle_id:v.id,document_type:label,expiry_date:expiry,alert_stage:stage,delivery_status:"pending"}).select("id").single();
-  if(claimError){skipped.push({vehicle:v.vehicle_number,document:label,stage,reason:"Already claimed or alert log unavailable"});continue;}
+  let {data:claim,error:claimError}=await db.from("pns_vehicle_expiry_alert_log").insert({vehicle_id:v.id,document_type:label,expiry_date:expiry,alert_stage:stage,delivery_status:"pending"}).select("id").single();
+  if(claimError){
+   const {data:retry,error:retryError}=await db.from("pns_vehicle_expiry_alert_log").update({delivery_status:"pending",attempted_at:new Date().toISOString(),error_message:null}).eq("vehicle_id",v.id).eq("document_type",label).eq("expiry_date",expiry).eq("alert_stage",stage).eq("delivery_status","failed").lt("attempted_at",new Date(Date.now()-60*60*1000).toISOString()).select("id").maybeSingle();
+   if(retryError||!retry){skipped.push({vehicle:v.vehicle_number,document:label,stage,reason:"Already sent, recently attempted, or alert log unavailable"});continue;}
+   claim=retry;claimError=null;
+  }
   const status=days===0?"Expires today":`${days} days remaining`;
   const body={messaging_product:"whatsapp",to:ownerPhone,type:"template",template:{name:template,language:{code:language},components:[{type:"body",parameters:[{type:"text",text:v.vehicle_number},{type:"text",text:label},{type:"text",text:expiry},{type:"text",text:status}]}]}};
   try{
