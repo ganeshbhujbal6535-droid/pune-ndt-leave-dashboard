@@ -471,7 +471,7 @@ Deno.serve(async (req: Request) => {
     if(body.action==="expense_create") {
       const category=clean(body.category,80),description=clean(body.description,500),amount=Number(body.amount),gst=Number(body.gst_amount)||0;
       if(!category||!description||!Number.isFinite(amount)||amount<0||!Number.isFinite(gst)||gst<0)return json({success:false,error:"Expense category, description and valid amount required"},400);
-      const row={expense_date:body.expense_date||new Date().toISOString().slice(0,10),category,description,vendor_party_id:clean(body.vendor_party_id,50)||null,amount,gst_amount:gst,payment_mode:clean(body.payment_mode,30)||null,reference_no:clean(body.reference_no,100)||null,rt_job_id:clean(body.rt_job_id,50)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const row={expense_date:body.expense_date||new Date().toISOString().slice(0,10),category,description,vendor_party_id:clean(body.vendor_party_id,50)||null,amount,gst_amount:gst,payment_mode:clean(body.payment_mode,30)||null,reference_no:clean(body.reference_no,100)||null,rt_job_id:clean(body.rt_job_id,50)||null,payment_mode:["Cash","Bank Transfer","UPI","Cheque","Other"].includes(body.payment_mode)?body.payment_mode:null,remarks:clean(body.remarks,500)||null,created_by:actor};
       const {data,error}=await admin.from("erp_expenses").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save expense"},500);
       const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"expense",entity_id:data.id,action:"created",new_values:row,changed_by:actor});if(a)return json({success:false,error:"Expense saved, audit log failed"},500);
       return json({success:true,expense:data},201);
@@ -552,7 +552,7 @@ Deno.serve(async (req: Request) => {
       if(odo<Number(v.odometer_km))return json({success:false,error:"Odometer cannot be less than the last recorded reading"},409);
       const job=clean(body.rt_job_id,50)||null;
       if(job){const {data:j,error:je}=await admin.from("rt_jobs").select("id").eq("id",job).maybeSingle();if(je||!j)return json({success:false,error:"RT Job not found"},404);}
-      const row={vehicle_id:id,fuel_date:date,odometer_km:odo,fuel_quantity:qty,amount,fuel_station:clean(body.fuel_station,120)||null,receipt_number:clean(body.receipt_number,80)||null,rt_job_id:job,filled_by:clean(body.filled_by,100)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const row={vehicle_id:id,fuel_date:date,odometer_km:odo,fuel_quantity:qty,amount,fuel_station:clean(body.fuel_station,120)||null,receipt_number:clean(body.receipt_number,80)||null,rt_job_id:job,filled_by:clean(body.filled_by,100)||null,full_tank:body.full_tank===true||body.full_tank==="true",payment_mode:["Cash","Bank Transfer","UPI","Cheque","Other"].includes(body.payment_mode)?body.payment_mode:null,remarks:clean(body.remarks,500)||null,created_by:actor};
       const {data,error}=await admin.from("pns_vehicle_fuel_logs").insert(row).select("*").single();
       if(error)return json({success:false,error:"Unable to save fuel entry"},500);
       await admin.from("pns_vehicles").update({odometer_km:odo,updated_at:new Date().toISOString()}).eq("id",id);
@@ -606,6 +606,36 @@ Deno.serve(async (req: Request) => {
       ]);
       if(fuel.error||service.error||allocations.error)return json({success:false,error:"Unable to load vehicle registers"},500);
       return json({success:true,fuel: fuel.data??[],services:service.data??[],allocations:allocations.data??[]});
+    }
+    if(body.action==="vehicle_analytics") {
+      const [vehicles,fuel,services,expenses]=await Promise.all([
+        admin.from("pns_vehicles").select("*").order("vehicle_number"),
+        admin.from("pns_vehicle_fuel_logs").select("*,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("odometer_km",{ascending:true}).limit(3000),
+        admin.from("pns_vehicle_service_logs").select("*,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("service_date",{ascending:false}).limit(3000),
+        admin.from("erp_expenses").select("id,expense_date,category,description,amount,payment_mode,reference_no,rt_job_id,rt_jobs(job_no,customer_name)").order("expense_date",{ascending:false}).limit(3000)
+      ]);
+      if(vehicles.error||fuel.error||services.error||expenses.error)return json({success:false,error:"Unable to load vehicle analytics. Apply migrations 011 and 012."},500);
+      const today=new Date().toISOString().slice(0,10),soon=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+      const alerts=[];
+      for(const v of vehicles.data??[])for(const [field,label] of [["insurance_expiry","Insurance"],["puc_expiry","PUC"],["fitness_expiry","Fitness"]]){const due=v[field];if(due&&due<=soon)alerts.push({vehicle_number:v.vehicle_number,document:label,expiry_date:due,status:due<today?"Expired":"Due within 30 days"});}
+      const kmpl=[];
+      for(const v of vehicles.data??[]){
+        const full=(fuel.data??[]).filter(x=>x.vehicle_id===v.id&&x.full_tank).sort((a,b)=>Number(a.odometer_km)-Number(b.odometer_km));
+        if(full.length>=2){const first=full[0],last=full[full.length-1],distance=Number(last.odometer_km)-Number(first.odometer_km),litres=full.slice(1).reduce((a,x)=>a+Number(x.fuel_quantity),0);kmpl.push({vehicle_number:v.vehicle_number,from_odometer:first.odometer_km,to_odometer:last.odometer_km,distance_km:distance,litres_between_full_tank_fills:litres,km_per_litre:litres>0?Math.round(distance/litres*100)/100:null,fill_count:full.length});}
+        else kmpl.push({vehicle_number:v.vehicle_number,km_per_litre:null,note:"Record at least two full-tank fills to calculate mileage"});
+      }
+      const jobCosts=new Map();
+      const addJobCost=(jobId,kind,amount)=>{if(!jobId)return;const x=jobCosts.get(jobId)||{fuel:0,maintenance:0,other_expenses:0,total:0};x[kind]+=Number(amount||0);x.total+=Number(amount||0);jobCosts.set(jobId,x);};
+      for(const x of fuel.data??[])addJobCost(x.rt_job_id,"fuel",x.amount);
+      for(const x of services.data??[])addJobCost(x.rt_job_id,"maintenance",x.amount);
+      for(const x of expenses.data??[])addJobCost(x.rt_job_id,"other_expenses",x.amount);
+      const jobIds=[...jobCosts.keys()];
+      let jobsById=new Map();
+      if(jobIds.length){const {data,error}=await admin.from("rt_jobs").select("id,job_no,customer_name,site_name").in("id",jobIds);if(error)return json({success:false,error:"Unable to load RT job cost details"},500);jobsById=new Map((data??[]).map(x=>[x.id,x]));}
+      const jobCostRows=[...jobCosts.entries()].map(([id,cost])=>({...jobsById.get(id),...cost})).sort((a,b)=>b.total-a.total);
+      const cashBank={Cash:0,"Bank Transfer":0,UPI:0,Cheque:0,Other:0,Unspecified:0};
+      for(const x of [...(fuel.data??[]),...(services.data??[])])cashBank[x.payment_mode||"Unspecified"]+=Number(x.amount||0);
+      return json({success:true,alerts,kmpl,job_costs:jobCostRows,cash_bank_vehicle_expenses:cashBank,vehicles:vehicles.data??[],fuel:fuel.data??[],services:services.data??[],general_expenses:expenses.data??[]});
     }
     if(body.action==="dashboard_summary") {
       const today=new Date().toISOString().slice(0,10),monthStart=today.slice(0,7)+"-01";
