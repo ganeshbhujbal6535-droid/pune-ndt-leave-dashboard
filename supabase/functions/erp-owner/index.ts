@@ -10,7 +10,7 @@ const days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Satur
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 });
-const validYear = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 2000 && Number(n) <= 2100;
+const validYear = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 2000 && n <= 2100;
 const normalizePhone = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 function workingDays(from: string, to: string, weeklyOff: string, year: number) {
   const start = new Date(Math.max(Date.parse(from+"T00:00:00Z"), Date.UTC(year,0,1)));
