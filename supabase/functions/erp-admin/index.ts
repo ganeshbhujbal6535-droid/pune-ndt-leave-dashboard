@@ -28,7 +28,7 @@ const optionalText = (value: unknown, max = 500) => {
 };
 
 const employeeSelect =
-  "id,employee_code,full_name,mobile,designation,joining_date,weekly_off,is_active";
+  "id,employee_code,full_name,mobile,designation,joining_date,weekly_off,fixed_monthly_salary,bank_name,bank_account_last4,ifsc_code,is_active";
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -83,6 +83,10 @@ Deno.serve(async (req: Request) => {
         designation: row.designation ?? "",
         joining_date: row.joining_date ?? "",
         weekly_off: row.weekly_off ?? "Sunday",
+        fixed_monthly_salary: Number(row.fixed_monthly_salary ?? 0),
+        bank_name: row.bank_name ?? "",
+        bank_account_last4: row.bank_account_last4 ?? "",
+        ifsc_code: row.ifsc_code ?? "",
         employment_status: row.is_active ? "Active" : "Inactive",
       }));
       return json({ success: true, employees });
@@ -95,8 +99,14 @@ Deno.serve(async (req: Request) => {
       const designation = optionalText(body.designation, 100);
       const joining_date = optionalText(body.joining_date, 10);
       const weekly_off = optionalText(body.weekly_off, 20) ?? "Sunday";
+      const fixed_monthly_salary = Math.max(0, Number(body.fixed_monthly_salary) || 0);
+      const bank_name = optionalText(body.bank_name, 100);
+      const bank_account_last4 = optionalText(body.bank_account_last4, 4);
+      const ifsc_code = optionalText(body.ifsc_code, 11)?.toUpperCase() ?? null;
+      if (bank_account_last4 && !/^\d{4}$/.test(bank_account_last4)) throw new Error("Bank account last four digits must be numeric.");
+      if (ifsc_code && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc_code)) throw new Error("Invalid IFSC code.");
       const { data, error } = await admin.from("employees").insert({
-        employee_code, full_name, mobile, designation, joining_date, weekly_off,
+        employee_code, full_name, mobile, designation, joining_date, weekly_off, fixed_monthly_salary, bank_name, bank_account_last4, ifsc_code,
       }).select(employeeSelect).single();
       if (error) throw error;
       return json({ success: true, employee: data }, 201);
@@ -104,6 +114,10 @@ Deno.serve(async (req: Request) => {
 
     if (action === "employee_update") {
       const id = requiredText(body.id, "Employee record ID", 60);
+      const bankLast4 = optionalText(body.bank_account_last4, 4);
+      const ifsc = optionalText(body.ifsc_code, 11)?.toUpperCase() ?? null;
+      if (bankLast4 && !/^\d{4}$/.test(bankLast4)) throw new Error("Bank account last four digits must be numeric.");
+      if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) throw new Error("Invalid IFSC code.");
       const update = {
         employee_code: requiredText(body.employee_id, "Employee ID", 30),
         full_name: requiredText(body.employee_name, "Employee name", 120),
@@ -111,6 +125,10 @@ Deno.serve(async (req: Request) => {
         designation: optionalText(body.designation, 100),
         joining_date: optionalText(body.joining_date, 10),
         weekly_off: optionalText(body.weekly_off, 20) ?? "Sunday",
+        fixed_monthly_salary: Math.max(0, Number(body.fixed_monthly_salary) || 0),
+        bank_name: optionalText(body.bank_name, 100),
+        bank_account_last4: bankLast4,
+        ifsc_code: ifsc,
       };
       const { data, error } = await admin.from("employees").update(update)
         .eq("id", id).select(employeeSelect).single();
@@ -158,12 +176,19 @@ Deno.serve(async (req: Request) => {
         .select("id").eq("employee_code", employeeId).maybeSingle();
       if (employeeError) throw employeeError;
       if (!employee) throw new Error("Employee not found.");
+      const shiftId = optionalText(body.shift_id, 60);
+      if (shiftId) {
+        const { data: shift, error: shiftError } = await admin.from("attendance_shifts")
+          .select("id").eq("id", shiftId).eq("is_active", true).maybeSingle();
+        if (shiftError) throw shiftError;
+        if (!shift) throw new Error("Selected shift is not active or does not exist.");
+      }
       const checkIn = optionalText(body.check_in, 40);
       const checkOut = optionalText(body.check_out, 40);
       const record = {
         employee_id: employee.id,
         attendance_date: attendanceDate,
-        shift_id: null,
+        shift_id: shiftId,
         attendance_status: body.attendance_status,
         check_in: checkIn,
         check_out: checkOut,
@@ -173,9 +198,10 @@ Deno.serve(async (req: Request) => {
         remarks: optionalText(body.remarks, 500),
         entered_by: authData.user.id,
       };
-      const { data: existing, error: lookupError } = await admin.from("attendance_records")
-        .select("id").eq("employee_id", employee.id)
-        .eq("attendance_date", attendanceDate).is("shift_id", null).maybeSingle();
+      let lookup = admin.from("attendance_records").select("id")
+        .eq("employee_id", employee.id).eq("attendance_date", attendanceDate);
+      lookup = shiftId ? lookup.eq("shift_id", shiftId) : lookup.is("shift_id", null);
+      const { data: existing, error: lookupError } = await lookup.maybeSingle();
       if (lookupError) throw lookupError;
       const write = existing
         ? await admin.from("attendance_records").update(record).eq("id", existing.id).select("*").single()
@@ -194,6 +220,590 @@ Deno.serve(async (req: Request) => {
       }).eq("id", id).select("*").single();
       if (error) throw error;
       return json({ success: true, attendance: data });
+    }
+
+    if (action === "incentive_list") {
+      const { data, error } = await admin.from("incentive_entries")
+        .select("*,employees(employee_code,full_name)")
+        .order("incentive_date", { ascending: false }).limit(500);
+      if (error) throw error;
+      return json({ success: true, incentives: data ?? [] });
+    }
+
+    if (action === "incentive_create") {
+      const incentiveDate = requiredText(body.incentive_date, "Incentive date", 10);
+      const teamSize = Number(body.team_size);
+      if (![1, 2].includes(teamSize)) throw new Error("Team size must be 1 or 2.");
+      const filmQuantity = Number(body.film_quantity);
+      if (!Number.isInteger(filmQuantity) || filmQuantity < 1 || filmQuantity > 100000) {
+        throw new Error("Film quantity must be a positive whole number.");
+      }
+      const employeeCodes = Array.isArray(body.employee_ids) ? body.employee_ids : [];
+      if (employeeCodes.length !== teamSize || employeeCodes.some((x: unknown) => typeof x !== "string") ||
+          new Set(employeeCodes).size !== teamSize) {
+        throw new Error("Select one or two different employees according to team size.");
+      }
+      const { data: staff, error: staffError } = await admin.from("employees")
+        .select("id,employee_code").in("employee_code", employeeCodes).eq("is_active", true);
+      if (staffError) throw staffError;
+      if ((staff ?? []).length !== teamSize) throw new Error("One or more selected employees are not active.");
+      const threshold = teamSize === 2 ? 60 : 0;
+      const eligibleFilms = Math.max(0, filmQuantity - threshold);
+      const rate = teamSize === 2 ? 7 : 10;
+      const amount = eligibleFilms * rate;
+      const job = optionalText(body.job_reference, 120);
+      const customer = optionalText(body.customer_site, 160);
+      const remarks = [job ? "Job: " + job : null, customer ? "Customer/Site: " + customer : null]
+        .filter(Boolean).join(" | ") || null;
+      const records = staff!.map((person) => ({
+        employee_id: person.id,
+        incentive_date: incentiveDate,
+        team_size: teamSize,
+        film_quantity: filmQuantity,
+        eligible_film_quantity: eligibleFilms,
+        rate_per_film: rate,
+        incentive_amount: amount,
+        approval_status: "Draft",
+        remarks,
+      }));
+      const { data, error } = await admin.from("incentive_entries")
+        .insert(records).select("*,employees(employee_code,full_name)");
+      if (error) throw error;
+      return json({ success: true, incentives: data ?? [], eligible_films: eligibleFilms,
+        per_person_amount: amount, team_total: amount * teamSize }, 201);
+    }
+
+    if (action === "incentive_approve") {
+      const id = requiredText(body.id, "Incentive record ID", 60);
+      const { data, error } = await admin.from("incentive_entries").update({
+        approval_status: "Approved", approved_by: authData.user.id, approved_at: new Date().toISOString(),
+      }).eq("id", id).eq("approval_status", "Draft")
+        .select("*,employees(employee_code,full_name)").single();
+      if (error) throw error;
+      return json({ success: true, incentive: data });
+    }
+
+
+    if (action === "advance_list") {
+      const { data, error } = await admin.from("employee_advances")
+        .select("*,employees(employee_code,full_name)")
+        .order("advance_date", { ascending: false }).limit(500);
+      if (error) throw error;
+      const { data: recoveries, error: recoveryError } = await admin.from("payroll_advance_recoveries")
+        .select("*,employee_advances(advance_date,purpose),payroll_entries(payslip_number,payroll_periods(period_name))")
+        .order("recovery_date", { ascending: false }).limit(1000);
+      if (recoveryError) throw recoveryError;
+      return json({ success: true, advances: data ?? [], recoveries: recoveries ?? [] });
+    }
+
+    if (action === "advance_save") {
+      const employeeCode = requiredText(body.employee_id, "Employee ID", 30);
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) throw new Error("Advance amount must be greater than zero.");
+      const advanceDate = requiredText(body.advance_date, "Advance date", 10);
+      const { data: employee, error: employeeError } = await admin.from("employees")
+        .select("id").eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
+      if (employeeError) throw employeeError;
+      if (!employee) throw new Error("Active employee not found.");
+      const { data, error } = await admin.from("employee_advances").insert({
+        employee_id: employee.id, advance_date: advanceDate, amount,
+        purpose: optionalText(body.purpose, 200), remarks: optionalText(body.remarks, 1000),
+        recovered_amount: 0, status: "Open", approved_by: authData.user.id,
+      }).select("*,employees(employee_code,full_name)").single();
+      if (error) throw error;
+      return json({ success: true, advance: data }, 201);
+    }
+
+    if (action === "payroll_preview" || action === "payroll_save" || action === "payroll_list" || action === "payroll_approve") {
+      const month = requiredText(body.month, "Payroll month", 7);
+      if (!/^\d{4}-\d{2}$/.test(month) || Number(month.slice(5, 7)) < 1 || Number(month.slice(5, 7)) > 12) {
+        throw new Error("Payroll month must be YYYY-MM.");
+      }
+      const startDate = month + "-01";
+      const endDate = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+      const periodName = month;
+
+      if (action === "payroll_list") {
+        const { data: period, error: periodError } = await admin.from("payroll_periods")
+          .select("*").eq("period_name", periodName).maybeSingle();
+        if (periodError) throw periodError;
+        if (!period) return json({ success: true, period: null, entries: [] });
+        const { data, error } = await admin.from("payroll_entries")
+          .select("*,employees(employee_code,full_name),payroll_periods(period_name,status)")
+          .eq("payroll_period_id", period.id).order("created_at");
+        if (error) throw error;
+        return json({ success: true, period, entries: data ?? [] });
+      }
+
+      if (action === "payroll_approve") {
+        const { data: period, error: periodError } = await admin.from("payroll_periods")
+          .select("*").eq("period_name", periodName).maybeSingle();
+        if (periodError) throw periodError;
+        if (!period) throw new Error("Payroll period does not exist.");
+        if (period.status !== "Draft") throw new Error("Only Draft payroll can be approved.");
+        const { count, error: countError } = await admin.from("payroll_entries")
+          .select("id", { count: "exact", head: true }).eq("payroll_period_id", period.id);
+        if (countError) throw countError;
+        if (!count) throw new Error("No payroll entries exist for this month.");
+        const { data: payrollRows, error: payrollRowsError } = await admin.from("payroll_entries")
+          .select("id,employee_id,employees(employee_code)").eq("payroll_period_id", period.id);
+        if (payrollRowsError) throw payrollRowsError;
+        const monthKey = period.period_name.replace(/[^0-9-]/g, "");
+        const [payYear, payMonth] = monthKey.split("-").map(Number);
+        const fyStart = payMonth >= 4 ? payYear : payYear - 1;
+        const financialYear = String(fyStart) + "-" + String(fyStart + 1).slice(-2);
+        for (const row of payrollRows ?? []) {
+          const employeeRow = Array.isArray(row.employees) ? row.employees[0] : row.employees;
+          const code = employeeRow?.employee_code ?? row.employee_id.slice(0, 8).toUpperCase();
+          const payslipNumber = "PNS/PS/" + financialYear + "/" + monthKey.replace("-", "") + "/" + code;
+          const { error: slipError } = await admin.from("payroll_entries").update({ payslip_number: payslipNumber })
+            .eq("id", row.id);
+          if (slipError) throw slipError;
+        }
+        const { data: approvalResult, error: approvalError } = await admin.rpc("apply_payroll_advance_recoveries", {
+          p_period_id: period.id, p_owner_id: authData.user.id,
+        });
+        if (approvalError) throw approvalError;
+        const { data, error } = await admin.from("payroll_periods").select("*").eq("id", period.id).single();
+        if (error) throw error;
+        return json({ success: true, period: data, payslip_count: payrollRows?.length ?? 0,
+          advance_recoveries: approvalResult?.allocations ?? [] });
+      }
+
+      const employeeCode = requiredText(body.employee_id, "Employee ID", 30);
+      const { data: employee, error: employeeError } = await admin.from("employees")
+        .select("id,employee_code,full_name,fixed_monthly_salary,is_active")
+        .eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
+      if (employeeError) throw employeeError;
+      if (!employee) throw new Error("Active employee not found.");
+
+      const payableDays = Number(body.payable_days);
+      if (!Number.isFinite(payableDays) || payableDays <= 0 || payableDays > 31) {
+        throw new Error("Payable days must be between 1 and 31.");
+      }
+      const { data: attendance, error: attendanceError } = await admin.from("attendance_records")
+        .select("attendance_status,approved_overtime_minutes")
+        .eq("employee_id", employee.id).not("approved_by", "is", null)
+        .gte("attendance_date", startDate).lte("attendance_date", endDate);
+      if (attendanceError) throw attendanceError;
+      const paidDays = (attendance ?? []).reduce((sum, row) =>
+        sum + (row.attendance_status === "Present" ? 1 : row.attendance_status === "Half Day" ? 0.5 : 0), 0);
+      const approvedOtHours = (attendance ?? []).reduce((sum, row) =>
+        sum + (Number(row.approved_overtime_minutes) || 0), 0) / 60;
+      const { data: incentives, error: incentiveError } = await admin.from("incentive_entries")
+        .select("incentive_amount").eq("employee_id", employee.id).eq("approval_status", "Approved")
+        .gte("incentive_date", startDate).lte("incentive_date", endDate);
+      if (incentiveError) throw incentiveError;
+      const approvedIncentive = (incentives ?? []).reduce((sum, row) => sum + Number(row.incentive_amount || 0), 0);
+
+      if (action === "payroll_preview") {
+        return json({ success: true, employee: { employee_id: employee.employee_code, employee_name: employee.full_name },
+          fixed_salary: Number(employee.fixed_monthly_salary || 0), paid_days: paidDays,
+          approved_overtime_hours: approvedOtHours, approved_incentive: approvedIncentive,
+          attendance_records: (attendance ?? []).length });
+      }
+
+      const fixedSalary = Number(body.fixed_salary ?? employee.fixed_monthly_salary ?? 0);
+      const overtimeRate = Number(body.overtime_rate ?? 0);
+      const advanceRecovery = Number(body.advance_recovery ?? 0);
+      const pf = Number(body.pf_deduction ?? 0), esi = Number(body.esi_deduction ?? 0);
+      const pt = Number(body.professional_tax ?? 0), tds = Number(body.tds_deduction ?? 0);
+      const other = Number(body.other_deductions ?? 0);
+      for (const [label, value] of [["Fixed salary", fixedSalary], ["OT rate", overtimeRate],
+        ["Advance recovery", advanceRecovery], ["PF", pf], ["ESI", esi], ["Professional tax", pt],
+        ["TDS", tds], ["Other deductions", other]]) {
+        if (!Number.isFinite(value) || value < 0 || value > 100000000) throw new Error(label + " must be a valid non-negative amount.");
+      }
+      if (paidDays > payableDays) throw new Error("Attendance paid days exceed payable days. Please correct the attendance register.");
+      const earnedSalary = fixedSalary * paidDays / payableDays;
+      const overtimeAmount = approvedOtHours * overtimeRate;
+      const grossAmount = earnedSalary + overtimeAmount + approvedIncentive;
+      const deductions = advanceRecovery + pf + esi + pt + tds + other;
+      const netAmount = grossAmount - deductions;
+      if (netAmount < 0) throw new Error("Total deductions cannot exceed gross earnings.");
+      const { data: existingPeriod, error: existingPeriodError } = await admin.from("payroll_periods")
+        .select("*").eq("period_name", periodName).maybeSingle();
+      if (existingPeriodError) throw existingPeriodError;
+      if (existingPeriod && existingPeriod.status !== "Draft") {
+        throw new Error("This payroll period is already approved and cannot be changed.");
+      }
+      const periodWrite = existingPeriod
+        ? await admin.from("payroll_periods").update({ start_date: startDate, end_date: endDate })
+            .eq("id", existingPeriod.id).select("*").single()
+        : await admin.from("payroll_periods").insert({
+            period_name: periodName, start_date: startDate, end_date: endDate, status: "Draft",
+          }).select("*").single();
+      if (periodWrite.error) throw periodWrite.error;
+      const period = periodWrite.data;
+      const { data: saved, error: saveError } = await admin.from("payroll_entries").upsert({
+        payroll_period_id: period.id, employee_id: employee.id, fixed_salary: fixedSalary,
+        payable_days: payableDays, paid_days: paidDays, overtime_hours: approvedOtHours,
+        overtime_rate: overtimeRate, incentive_amount: approvedIncentive, advance_recovery: advanceRecovery,
+        pf_deduction: pf, esi_deduction: esi, professional_tax: pt, tds_deduction: tds,
+        other_deductions: other, gross_amount: grossAmount, net_amount: netAmount,
+        payment_status: "Pending", remarks: optionalText(body.remarks, 500),
+      }, { onConflict: "payroll_period_id,employee_id" })
+        .select("*,employees(employee_code,full_name)").single();
+      if (saveError) throw saveError;
+      return json({ success: true, period, entry: saved, calculation: {
+        earned_salary: earnedSalary, overtime_amount: overtimeAmount, incentive_amount: approvedIncentive,
+        gross_amount: grossAmount, total_deductions: deductions, net_amount: netAmount,
+      } }, 201);
+    }
+
+    if (action === "invoice_list") {
+      const { data, error } = await admin.from("invoice_documents")
+        .select("*,customers(customer_code,customer_name,gstin),invoice_items(*)")
+        .order("document_date", { ascending: false }).limit(500);
+      if (error) throw error;
+      return json({ success: true, invoices: data ?? [] });
+    }
+
+    if (action === "invoice_save") {
+      const docType = requiredText(body.document_type, "Document type", 40);
+      if (!["Quotation", "Proforma Invoice", "Tax Invoice", "Credit Note"].includes(docType)) {
+        throw new Error("Invalid document type.");
+      }
+      const docNumber = requiredText(body.document_number, "Document number", 60);
+      const docDate = requiredText(body.document_date, "Document date", 10);
+      const customerName = requiredText(body.customer_name, "Customer name", 160);
+      const gstin = optionalText(body.gstin, 15)?.toUpperCase() ?? null;
+      if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
+        throw new Error("Invalid GSTIN format.");
+      }
+      const place = requiredText(body.place_of_supply, "Place of supply", 80);
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length || items.length > 100) throw new Error("Add between 1 and 100 invoice items.");
+      const cleanItems = items.map((item: any) => {
+        const description = requiredText(item.description, "Item description", 240);
+        const quantity = Number(item.quantity), rate = Number(item.rate), gstRate = Number(item.gst_rate);
+        if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(rate) || rate < 0 ||
+            !Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100) throw new Error("Invalid item quantity, rate or GST rate.");
+        const taxable = Math.round(quantity * rate * 100) / 100;
+        return { description, hsn_sac: optionalText(item.hsn_sac, 20), quantity, unit: optionalText(item.unit, 20),
+          rate, taxable_amount: taxable, gst_rate: gstRate, line_total: Math.round(taxable * (1 + gstRate / 100) * 100) / 100 };
+      });
+      const subtotal = cleanItems.reduce((sum: number, item: any) => sum + item.taxable_amount, 0);
+      const totalTax = cleanItems.reduce((sum: number, item: any) =>
+        sum + item.taxable_amount * item.gst_rate / 100, 0);
+      const { data: company, error: companyError } = await admin.from("company_settings")
+        .select("state").limit(1).maybeSingle();
+      if (companyError) throw companyError;
+      const intraState = !!place && !!company?.state && place.trim().toLowerCase() === company.state.trim().toLowerCase();
+      const cgst = intraState ? totalTax / 2 : 0;
+      const sgst = intraState ? totalTax / 2 : 0;
+      const igst = intraState ? 0 : totalTax;
+      const total = Math.round((subtotal + totalTax) * 100) / 100;
+      const tdsRate = Number(body.tds_rate ?? 0);
+      if (!Number.isFinite(tdsRate) || tdsRate < 0 || tdsRate > 100) throw new Error("Invalid TDS rate.");
+      const tdsBase = body.tds_base === "total" ? total : subtotal;
+      const tdsAmount = Math.round(tdsBase * tdsRate) / 100;
+      const received = Number(body.received_amount ?? 0);
+      if (!Number.isFinite(received) || received < 0 || received > total) throw new Error("Invalid received amount.");
+      if (tdsAmount + received > total) throw new Error("TDS and received amount cannot exceed invoice total.");
+      const balance = Math.round((total - tdsAmount - received) * 100) / 100;
+      let customerQuery = admin.from("customers").select("id,customer_code,customer_name,gstin");
+      if (gstin) customerQuery = customerQuery.eq("gstin", gstin);
+      else customerQuery = customerQuery.ilike("customer_name", customerName);
+      const { data: matched, error: customerLookupError } = await customerQuery.limit(1).maybeSingle();
+      if (customerLookupError) throw customerLookupError;
+      let customer = matched;
+      if (!customer) {
+        const { data: created, error: customerCreateError } = await admin.from("customers").insert({
+          customer_code: "AUTO-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
+          customer_name: customerName, gstin, state: place,
+        }).select("id,customer_code,customer_name,gstin").single();
+        if (customerCreateError) throw customerCreateError;
+        customer = created;
+      }
+      const { data: doc, error: docError } = await admin.from("invoice_documents").insert({
+        document_type: docType, document_number: docNumber, document_date: docDate,
+        due_date: optionalText(body.due_date, 10), customer_id: customer.id,
+        place_of_supply: place, subtotal: Math.round(subtotal * 100) / 100,
+        cgst_amount: Math.round(cgst * 100) / 100, sgst_amount: Math.round(sgst * 100) / 100,
+        igst_amount: Math.round(igst * 100) / 100, tds_rate: tdsRate, tds_amount: tdsAmount,
+        total_amount: total, received_amount: received, balance_amount: balance, status: "Draft",
+        notes: optionalText(body.notes, 1000),
+      }).select("*").single();
+      if (docError) throw docError;
+      const { data: savedItems, error: itemsError } = await admin.from("invoice_items")
+        .insert(cleanItems.map((item: any) => ({ ...item, invoice_id: doc.id }))).select("*");
+      if (itemsError) {
+        await admin.from("invoice_documents").delete().eq("id", doc.id);
+        throw itemsError;
+      }
+      return json({ success: true, invoice: doc, customer, items: savedItems,
+        tax_split: { cgst: doc.cgst_amount, sgst: doc.sgst_amount, igst: doc.igst_amount } }, 201);
+    }
+
+    const resolveCustomerSite = async (customerName: string, siteName?: string | null, siteAddress?: string | null) => {
+      let { data: customer, error: customerError } = await admin.from("customers")
+        .select("id,customer_name").ilike("customer_name", customerName).limit(1).maybeSingle();
+      if (customerError) throw customerError;
+      if (!customer) {
+        const { data, error } = await admin.from("customers").insert({
+          customer_code: "AUTO-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
+          customer_name: customerName,
+        }).select("id,customer_name").single();
+        if (error) throw error;
+        customer = data;
+      }
+      let site = null;
+      if (siteName) {
+        const { data, error } = await admin.from("customer_sites").select("id,site_name")
+          .eq("customer_id", customer.id).ilike("site_name", siteName).limit(1).maybeSingle();
+        if (error) throw error;
+        site = data;
+        if (!site) {
+          const { data: created, error: createError } = await admin.from("customer_sites").insert({
+            customer_id: customer.id, site_name: siteName, address: siteAddress,
+          }).select("id,site_name").single();
+          if (createError) throw createError;
+          site = created;
+        }
+      }
+      return { customer, site };
+    };
+
+    if (action === "rt_job_list") {
+      const { data, error } = await admin.from("rt_jobs")
+        .select("*,customers(customer_name),customer_sites(site_name,address),rt_job_team(employee_id,team_role,employees(employee_code,full_name)),rt_film_entries(*)")
+        .order("created_at", { ascending: false }).limit(500);
+      if (error) throw error;
+      return json({ success: true, jobs: data ?? [] });
+    }
+
+    if (action === "rt_job_save") {
+      const jobNumber = requiredText(body.job_number, "Job number", 60);
+      const customerName = requiredText(body.customer_name, "Customer name", 160);
+      const siteName = requiredText(body.site_name, "Site name", 160);
+      const teamCodes = Array.isArray(body.team) ? [...new Set(body.team.map((v: unknown) => requiredText(v, "Team employee code", 30)))] : [];
+      if (!teamCodes.length || teamCodes.length > 30) throw new Error("Select at least one team member.");
+      const films = Array.isArray(body.films) ? body.films : [];
+      if (!films.length || films.length > 200) throw new Error("Add between 1 and 200 film entries.");
+      const cleanFilms = films.map((f: any) => {
+        const qty = Number(f.quantity), reshoot = Number(f.reshoot_quantity ?? 0);
+        if (!Number.isInteger(qty) || qty < 1 || !Number.isInteger(reshoot) || reshoot < 0 || reshoot > qty) {
+          throw new Error("Film quantity/reshoot quantity is invalid.");
+        }
+        return {
+          exposure_date: optionalText(f.exposure_date, 10), film_type: optionalText(f.film_type, 30),
+          film_size: optionalText(f.film_size, 30), film_quantity: qty, technique: optionalText(f.technique, 30),
+          report_reference: optionalText(f.report_reference, 80), reshoot_quantity: reshoot,
+          reshoot_reason: optionalText(f.reshoot_reason, 240), remarks: optionalText(f.remarks, 500),
+        };
+      });
+      const { customer, site } = await resolveCustomerSite(customerName, siteName, optionalText(body.site_address, 500));
+      const { data: teamRows, error: teamError } = await admin.from("employees")
+        .select("id,employee_code,full_name").in("employee_code", teamCodes).eq("is_active", true);
+      if (teamError) throw teamError;
+      if ((teamRows ?? []).length !== teamCodes.length) throw new Error("One or more selected employees are inactive or not found.");
+      const supervisorCode = optionalText(body.supervisor_employee_code, 30);
+      const supervisor = supervisorCode ? teamRows?.find((e: any) => e.employee_code === supervisorCode) : null;
+      if (supervisorCode && !supervisor) throw new Error("Supervisor must be selected from the assigned team.");
+      const statusMap: Record<string, string> = { "Open": "Draft", "Scheduled": "Scheduled", "In Progress": "In Progress", "On Hold": "On Hold", "Completed": "Completed", "Cancelled": "Cancelled" };
+      const status = statusMap[body.status] ?? "Draft";
+      const notes = JSON.stringify({ po_date: optionalText(body.po_date, 10), l_seam_length: optionalText(body.l_seam_length, 80), c_seam_od: optionalText(body.c_seam_od, 80), remarks: optionalText(body.remarks, 2000) });
+      const { data: job, error: jobError } = await admin.from("rt_jobs").insert({
+        job_number: jobNumber, customer_id: customer.id, site_id: site?.id ?? null,
+        po_number: optionalText(body.po_number, 80), drawing_number: optionalText(body.drawing_number, 100),
+        project_name: siteName, applicable_code: optionalText(body.applicable_code, 160),
+        code_edition: optionalText(body.code_edition, 60), priority: ["Low","Normal","High","Urgent"].includes(body.priority) ? body.priority : "Normal",
+        planned_date: optionalText(body.planned_date, 10), shift_name: optionalText(body.shift_name, 30),
+        status, vehicle: optionalText(body.vehicle, 40), supervisor_employee_id: supervisor?.id ?? null,
+        seam_or_joint_details: optionalText(body.seam_or_joint_details, 500), notes,
+      }).select("*").single();
+      if (jobError) throw jobError;
+      const { error: teamInsertError } = await admin.from("rt_job_team").insert(teamRows!.map((e: any) => ({
+        job_id: job.id, employee_id: e.id, team_role: supervisor?.id === e.id ? "Supervisor" : "Team Member",
+      })));
+      if (teamInsertError) { await admin.from("rt_jobs").delete().eq("id", job.id); throw teamInsertError; }
+      const { data: savedFilms, error: filmError } = await admin.from("rt_film_entries")
+        .insert(cleanFilms.map((f: any) => ({ ...f, job_id: job.id }))).select("*");
+      if (filmError) { await admin.from("rt_jobs").delete().eq("id", job.id); throw filmError; }
+      return json({ success: true, job, films: savedFilms }, 201);
+    }
+
+    if (action === "rt_report_list") {
+      const { data, error } = await admin.from("rt_reports")
+        .select("*,customers(customer_name),customer_sites(site_name),rt_report_films(*)")
+        .order("report_date", { ascending: false }).limit(500);
+      if (error) throw error;
+      return json({ success: true, reports: data ?? [] });
+    }
+
+    if (action === "rt_report_save") {
+      const reportNumber = requiredText(body.report_number, "Report number", 80);
+      const reportDate = requiredText(body.report_date, "Report date", 10);
+      const customerName = requiredText(body.customer_name, "Customer name", 160);
+      const siteName = optionalText(body.site_name, 160);
+      const jointNumber = requiredText(body.joint_number, "Joint number", 100);
+      const interpreter = requiredText(body.interpreter_name, "Interpreter name", 120);
+      const films = Array.isArray(body.films) ? body.films : [];
+      if (!films.length || films.length > 500) throw new Error("Add between 1 and 500 report films.");
+      const { customer, site } = await resolveCustomerSite(customerName, siteName);
+      let jobId = null;
+      const jobNumber = optionalText(body.job_number, 60);
+      if (jobNumber) {
+        const { data: job, error } = await admin.from("rt_jobs").select("id,customer_id")
+          .eq("job_number", jobNumber).maybeSingle();
+        if (error) throw error;
+        if (!job) throw new Error("Linked RT Job number not found.");
+        if (job.customer_id !== customer.id) throw new Error("Report customer does not match linked RT Job.");
+        jobId = job.id;
+      }
+      const resultMap: Record<string, string> = {
+        "Pending Review": "Pending", "Accept": "Accepted", "Reject": "Rejected",
+        "Repair / Reshoot": "Review Required", "Not Interpretable": "Review Required",
+      };
+      const qualityMap: Record<string, string> = {
+        "Good": "Accepted", "Scratched": "Review", "Fogged": "Rejected", "Damaged": "Rejected",
+        "Low Density": "Review", "High Density": "Review", "Other": "Review",
+      };
+      const cleanFilms = films.map((f: any) => ({
+        film_number: optionalText(f.film_number, 80), joint_number: optionalText(f.joint_number, 100) ?? jointNumber,
+        density: f.density === "" || f.density == null ? null : Number(f.density),
+        quality_status: qualityMap[f.quality] ?? "Review",
+        defect_type: optionalText(f.defect, 160), defect_location: optionalText(f.location, 160),
+        disposition: resultMap[f.result] ?? "Pending", remarks: optionalText(f.remarks, 500),
+      }));
+      if (cleanFilms.some((f: any) => f.density !== null && (!Number.isFinite(f.density) || f.density < 0))) throw new Error("Film density must be a valid non-negative number.");
+      const { data: report, error: reportError } = await admin.from("rt_reports").insert({
+        report_number: reportNumber, report_date: reportDate, job_id: jobId, customer_id: customer.id,
+        site_id: site?.id ?? null, drawing_number: optionalText(body.drawing_number, 100),
+        item_description: optionalText(body.item_description, 160), joint_number: jointNumber,
+        material: optionalText(body.material, 100), thickness_mm: body.thickness_mm ? Number(body.thickness_mm) : null,
+        outside_diameter_mm: body.outside_diameter_mm ? Number(body.outside_diameter_mm) : null,
+        applicable_code: optionalText(body.applicable_code, 160), code_edition: optionalText(body.code_edition, 60),
+        acceptance_criteria: optionalText(body.acceptance_criteria, 160), technique: optionalText(body.technique, 40),
+        source_type: optionalText(body.source_type, 40), source_activity: optionalText(body.source_activity, 40),
+        sfd_mm: body.sfd_mm ? Number(body.sfd_mm) : null, film_type: optionalText(body.film_type, 30),
+        iqi_type: optionalText(body.iqi_type, 80), iqi_placement: optionalText(body.iqi_placement, 60),
+        density_min: body.density_min ? Number(body.density_min) : null,
+        density_max: body.density_max ? Number(body.density_max) : null,
+        sensitivity: optionalText(body.sensitivity, 120), exposure_details: optionalText(body.exposure_details, 120),
+        interpreter_name: interpreter, interpreter_qualification: optionalText(body.interpreter_qualification, 80),
+        overall_result: resultMap[body.overall_result] ?? "Pending", qc_remarks: optionalText(body.qc_remarks, 2000),
+      }).select("*").single();
+      if (reportError) throw reportError;
+      const { data: savedFilms, error: reportFilmError } = await admin.from("rt_report_films")
+        .insert(cleanFilms.map((f: any) => ({ ...f, report_id: report.id }))).select("*");
+      if (reportFilmError) { await admin.from("rt_reports").delete().eq("id", report.id); throw reportFilmError; }
+      return json({ success: true, report, films: savedFilms }, 201);
+    }
+
+    if (action === "inventory_list") {
+      const [items, txns, employees, jobs, equipment] = await Promise.all([
+        admin.from("inventory_items").select("*").eq("is_active", true).order("item_name"),
+        admin.from("stock_transactions").select("*,inventory_items(item_code,item_name),employees(employee_code,full_name),rt_jobs(job_number)").order("transaction_date", { ascending: false }).limit(1000),
+        admin.from("employees").select("id,employee_code,full_name").eq("is_active", true),
+        admin.from("rt_jobs").select("id,job_number").order("created_at", { ascending: false }).limit(500),
+        admin.from("equipment_register").select("*,employees(employee_code,full_name)").order("equipment_name"),
+      ]);
+      for (const r of [items,txns,employees,jobs,equipment]) if (r.error) throw r.error;
+      return json({ success: true, items: items.data ?? [], transactions: txns.data ?? [], employees: employees.data ?? [], jobs: jobs.data ?? [], equipment: equipment.data ?? [] });
+    }
+
+    if (action === "inventory_item_save") {
+      const item_code = requiredText(body.item_code, "Item code", 40);
+      const item_name = requiredText(body.item_name, "Item name", 160);
+      const category = requiredText(body.category, "Category", 80);
+      const unit = requiredText(body.unit, "Unit", 30);
+      const opening_quantity = Number(body.opening_quantity ?? 0);
+      const reorder_level = Number(body.reorder_level ?? 0);
+      if (!Number.isFinite(opening_quantity) || opening_quantity < 0 || !Number.isFinite(reorder_level) || reorder_level < 0) throw new Error("Opening quantity and reorder level must be non-negative numbers.");
+      const { data, error } = await admin.from("inventory_items").insert({
+        item_code, item_name, category, unit, opening_quantity, reorder_level,
+        storage_location: optionalText(body.storage_location, 120),
+        expiry_date: optionalText(body.expiry_date, 10),
+        calibration_due_date: optionalText(body.calibration_due_date, 10),
+        serial_number: optionalText(body.serial_number, 100),
+        supplier_name: optionalText(body.supplier_name, 160),
+        notes: optionalText(body.notes, 1000),
+      }).select("*").single();
+      if (error) throw error;
+      const equipmentCategory = ["Survey Meter","Calibration Equipment","Source / Radiation Safety Record","TLD / Dosimeter"].includes(category);
+      let equipmentRecord = null;
+      if (equipmentCategory) {
+        const { data: eq, error: eqError } = await admin.from("equipment_register").insert({
+          equipment_code: item_code, equipment_name: item_name, category,
+          serial_number: optionalText(body.serial_number, 100),
+          calibration_due_date: optionalText(body.calibration_due_date, 10),
+          location: optionalText(body.storage_location, 120),
+          status: "Available", remarks: optionalText(body.notes, 1000),
+        }).select("*").single();
+        if (eqError) { await admin.from("inventory_items").delete().eq("id", data.id); throw eqError; }
+        equipmentRecord = eq;
+      }
+      return json({ success: true, item: data, equipment: equipmentRecord }, 201);
+    }
+
+    if (action === "stock_transaction_save") {
+      const itemCode = requiredText(body.item_code, "Item code", 40);
+      const transactionType = requiredText(body.transaction_type, "Transaction type", 20);
+      if (!["Receipt","Issue"].includes(transactionType)) throw new Error("Transaction type must be Receipt or Issue.");
+      const quantity = Number(body.quantity);
+      if (!Number.isFinite(quantity) || quantity <= 0) throw new Error("Quantity must be greater than zero.");
+      const transactionDate = requiredText(body.transaction_date, "Transaction date", 10);
+      const { data: item, error: itemError } = await admin.from("inventory_items").select("id,item_code,opening_quantity")
+        .eq("item_code", itemCode).eq("is_active", true).single();
+      if (itemError) throw itemError;
+      let employeeId = null, jobId = null;
+      const employeeCode = optionalText(body.employee_code, 30);
+      if (employeeCode) {
+        const { data: employee, error } = await admin.from("employees").select("id").eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
+        if (error) throw error;
+        if (!employee) throw new Error("Employee not found or inactive.");
+        employeeId = employee.id;
+      }
+      const jobNumber = optionalText(body.job_number, 60);
+      if (jobNumber) {
+        const { data: job, error } = await admin.from("rt_jobs").select("id").eq("job_number", jobNumber).maybeSingle();
+        if (error) throw error;
+        if (!job) throw new Error("RT Job reference not found.");
+        jobId = job.id;
+      }
+      if (transactionType === "Issue" && !employeeId) throw new Error("Select an employee for stock issue.");
+      if (transactionType === "Issue") {
+        const { data: ledger, error } = await admin.from("stock_transactions").select("transaction_type,quantity").eq("item_id", item.id);
+        if (error) throw error;
+        const available = Number(item.opening_quantity) + (ledger ?? []).reduce((sum: number, row: any) => sum + (row.transaction_type === "Receipt" ? Number(row.quantity) : -Number(row.quantity)), 0);
+        if (quantity > available) throw new Error("Insufficient stock. Available quantity: " + available);
+      }
+      const { data, error } = await admin.from("stock_transactions").insert({
+        item_id: item.id, transaction_type: transactionType, transaction_date: transactionDate,
+        quantity, employee_id: employeeId, job_id: jobId,
+        reference_number: optionalText(body.reference_number, 100),
+        remarks: optionalText(body.remarks, 1000), entered_by: authData.user.id,
+      }).select("*").single();
+      if (error) throw error;
+      return json({ success: true, transaction: data }, 201);
+    }
+
+    if (action === "equipment_save") {
+      const equipment_code = requiredText(body.equipment_code, "Equipment code", 40);
+      const equipment_name = requiredText(body.equipment_name, "Equipment name", 160);
+      const category = requiredText(body.category, "Equipment category", 80);
+      const status = ["Available","Assigned","Under Calibration","Under Repair","Retired"].includes(body.status) ? body.status : "Available";
+      let assigned_to = null;
+      const employeeCode = optionalText(body.assigned_employee_code, 30);
+      if (employeeCode) {
+        const { data: employee, error } = await admin.from("employees").select("id").eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
+        if (error) throw error;
+        if (!employee) throw new Error("Assigned employee not found or inactive.");
+        assigned_to = employee.id;
+      }
+      const { data, error } = await admin.from("equipment_register").insert({
+        equipment_code, equipment_name, category,
+        serial_number: optionalText(body.serial_number, 100), make_model: optionalText(body.make_model, 120),
+        assigned_to, calibration_date: optionalText(body.calibration_date, 10),
+        calibration_due_date: optionalText(body.calibration_due_date, 10),
+        last_service_date: optionalText(body.last_service_date, 10),
+        next_service_date: optionalText(body.next_service_date, 10),
+        status, location: optionalText(body.location, 120), remarks: optionalText(body.remarks, 1000),
+      }).select("*").single();
+      if (error) throw error;
+      return json({ success: true, equipment: data }, 201);
     }
 
     return json({ success: false, error: "Unsupported action." }, 400);
