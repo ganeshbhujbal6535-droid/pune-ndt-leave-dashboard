@@ -486,6 +486,19 @@ Deno.serve(async (req: Request) => {
       const lowStock=(stock??[]).filter(x=>Number(x.current_stock)<=Number(x.reorder_level));
       return json({success:true,as_of:today,month_start:monthStart,active_employees:employees?.length??0,active_jobs:activeJobs,pending_leaves:leave?.length??0,month_films:filmCount,month_reshoots:reshoots,month_billed:billed,month_outstanding:outstanding,month_expenses:expenseTotal,low_stock_count:lowStock.length,low_stock:lowStock.slice(0,10)});
     }
+    if(body.action==="party_ledger") {
+      const partyId=clean(body.party_id,50);if(!partyId)return json({success:false,error:"Party ID required"},400);
+      const {data:party,error:partyError}=await admin.from("erp_parties").select("*").eq("id",partyId).maybeSingle();
+      if(partyError||!party)return json({success:false,error:"Party not found"},404);
+      const {data:invoices,error:invoiceError}=await admin.from("erp_invoices").select("id,invoice_no,invoice_date,grand_total,amount_received,balance_due,status").eq("party_id",partyId).order("invoice_date");
+      if(invoiceError)return json({success:false,error:"Unable to load party invoices"},500);
+      const ids=(invoices??[]).map(x=>x.id);
+      const {data:receipts,error:receiptError}=ids.length?await admin.from("erp_receipts").select("id,receipt_no,invoice_id,receipt_date,amount,payment_mode,reference_no").in("invoice_id",ids).order("receipt_date"):{data:[],error:null};
+      if(receiptError)return json({success:false,error:"Unable to load party receipts"},500);
+      const lines=[...(invoices??[]).map(x=>({date:x.invoice_date,type:"Invoice",reference:x.invoice_no,debit:Number(x.grand_total),credit:0,status:x.status,id:x.id})),...(receipts??[]).map(x=>({date:x.receipt_date,type:"Receipt",reference:x.receipt_no,debit:0,credit:Number(x.amount),status:x.payment_mode,id:x.id,invoice_id:x.invoice_id}))].sort((a,b)=>a.date.localeCompare(b.date));
+      let running=Number(party.opening_balance)||0;const statement=lines.map(x=>{running+=x.debit-x.credit;return {...x,running_balance:Math.round(running*100)/100};});
+      return json({success:true,party,statement,closing_balance:Math.round(running*100)/100});
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
