@@ -290,7 +290,7 @@ Deno.serve(async (req: Request) => {
         .order("advance_date", { ascending: false }).limit(500);
       if (error) throw error;
       const { data: recoveries, error: recoveryError } = await admin.from("payroll_advance_recoveries")
-        .select("*,employee_advances(advance_date,purpose),payroll_entries(payslip_number,payroll_periods(period_name))")
+        .select("*,employees(employee_code,full_name),employee_advances(advance_date,purpose),payroll_entries(payslip_number,payroll_periods(period_name))")
         .order("recovery_date", { ascending: false }).limit(1000);
       if (recoveryError) throw recoveryError;
       return json({ success: true, advances: data ?? [], recoveries: recoveries ?? [] });
