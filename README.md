@@ -32,3 +32,15 @@ Required GitHub Actions repository secrets (never commit these):
 - `GOOGLE_DRIVE_FOLDER_ID` — dedicated Drive folder ID.
 
 The workflow is not operational until all secrets are configured. Run it manually once, verify the encrypted archive exists in Drive, then perform a restore drill into a separate non-production Supabase project. Never store the encryption passphrase beside the backup.
+
+## Vehicle expiry WhatsApp alerts
+- New migration: `database/013_vehicle_expiry_alerts.sql`.
+- New Edge Function: `supabase/functions/vehicle-expiry-alerts/index.ts`.
+- Daily GitHub Actions workflow: `.github/workflows/vehicle-expiry-whatsapp.yml` (08:10 IST).
+- Alerts are sent to the owner only for 30, 15, 7 and 0 days remaining, using an approved WhatsApp Business template with four body placeholders: vehicle number, document type, expiry date and status.
+- The alert log deduplicates each vehicle/document/expiry/stage and records sent/failed outcomes.
+
+Required GitHub Actions secrets: `SUPABASE_URL`, `PNS_AUTOMATION_SECRET`.
+Required Supabase Edge Function secrets: `SUPABASE_URL`, `PNS_SERVICE_ROLE_KEY`, `PNS_AUTOMATION_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `PNS_OWNER_WHATSAPP` (E.164 digits), `PNS_VEHICLE_EXPIRY_TEMPLATE` (approved Meta template name), and optionally `PNS_WHATSAPP_TEMPLATE_LANGUAGE` and `META_GRAPH_API_VERSION`.
+
+Apply migrations 011, 012 and 013 in order only after the existing production database has a verified restorable backup. Deploy the new Edge Function only after configuring its secrets and confirming the approved WhatsApp template exists. This workflow is intentionally not active until those setup steps and a successful manual test are completed.
