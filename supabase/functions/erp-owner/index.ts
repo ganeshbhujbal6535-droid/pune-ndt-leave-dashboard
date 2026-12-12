@@ -362,9 +362,8 @@ Deno.serve(async (req: Request) => {
       if(!name||!["Film","Chemical","Consumable","Equipment","Other"].includes(category))return json({success:false,error:"Item name and valid category are required"},400);
       const reorder=Number(body.reorder_level)||0,rate=Number(body.average_rate)||0;
       if(reorder<0||rate<0)return json({success:false,error:"Reorder level and rate cannot be negative"},400);
-      const {count,error:countError}=await admin.from("inventory_items").select("id",{count:"exact",head:true});
-      if(countError)return json({success:false,error:"Unable to generate item code"},500);
-      const itemCode="PNS-STK-"+String((count??0)+1).padStart(5,"0");
+      const {data:itemCode,error:codeError}=await admin.rpc("next_pns_inventory_item_code");
+      if(codeError||!itemCode)return json({success:false,error:"Inventory item code generator unavailable. Apply migration 007."},503);
       const row={item_code:itemCode,item_name:name,category,brand:clean(body.brand,100)||null,specification:clean(body.specification,250)||null,unit,reorder_level:reorder,average_rate:rate,storage_location:clean(body.storage_location,120)||null,batch_tracking:body.batch_tracking!==false,remarks:clean(body.remarks,500)||null,created_by:actor};
       const {data,error}=await admin.from("inventory_items").insert(row).select("*").single();
       if(error)return json({success:false,error:"Unable to create inventory item; refresh and retry"},500);
@@ -414,8 +413,7 @@ Deno.serve(async (req: Request) => {
     if(body.action==="equipment_create") {
       const name=clean(body.equipment_name,160),type=clean(body.equipment_type,30);
       if(!name||!["X-ray","Gamma Camera","Survey Meter","Dosimeter","Film Processor","IQI","Other"].includes(type))return json({success:false,error:"Equipment name and valid type are required"},400);
-      const {count,error:countError}=await admin.from("ndt_equipment").select("id",{count:"exact",head:true});if(countError)return json({success:false,error:"Unable to generate equipment code"},500);
-      const code="PNS-EQP-"+String((count??0)+1).padStart(4,"0");
+      const {data:code,error:codeError}=await admin.rpc("next_pns_equipment_code");if(codeError||!code)return json({success:false,error:"Equipment code generator unavailable. Apply migration 008."},503);
       const row={equipment_code:code,equipment_name:name,equipment_type:type,make_model:clean(body.make_model,150)||null,serial_number:clean(body.serial_number,100)||null,source_type:clean(body.source_type,50)||null,source_activity:clean(body.source_activity,50)||null,purchase_date:body.purchase_date||null,commissioning_date:body.commissioning_date||null,calibration_due:body.calibration_due||null,maintenance_due:body.maintenance_due||null,current_location:clean(body.current_location,150)||null,status:clean(body.status,30)||"Active",remarks:clean(body.remarks,500)||null,created_by:actor};
       const {data,error}=await admin.from("ndt_equipment").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save equipment"},500);
       const {error:a}=await admin.from("ndt_quality_safety_audit_log").insert({entity_type:"equipment",entity_id:data.id,action:"created",new_values:row,changed_by:actor});if(a)return json({success:false,error:"Equipment saved, audit log failed"},500);
