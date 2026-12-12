@@ -530,6 +530,83 @@ Deno.serve(async (req: Request) => {
       if(error)return json({success:false,error:error.message||"Unable to apply incentives. Apply migration 010 first."},409);
       return json({success:true,result:data});
     }
+    if(body.action==="vehicle_list") {
+      const {data:vehicles,error}=await admin.from("pns_vehicles").select("*").order("vehicle_number");
+      if(error)return json({success:false,error:"Unable to load vehicles. Apply migration 011."},500);
+      return json({success:true,vehicles:vehicles??[]});
+    }
+    if(body.action==="vehicle_create") {
+      const number=clean(body.vehicle_number,30).toUpperCase(),type=clean(body.vehicle_type,30),fuel=clean(body.fuel_type,20)||"Diesel",odo=Number(body.odometer_km||0);
+      if(!number||!["Car","Van","SUV","Pickup","Two Wheeler","Other"].includes(type)||!["Diesel","Petrol","CNG","Electric","Other"].includes(fuel)||!Number.isFinite(odo)||odo<0)return json({success:false,error:"Enter valid vehicle number, type, fuel and odometer"},400);
+      const row={vehicle_number:number,vehicle_type:type,make_model:clean(body.make_model,100)||null,fuel_type:fuel,registration_date:clean(body.registration_date,10)||null,insurance_expiry:clean(body.insurance_expiry,10)||null,puc_expiry:clean(body.puc_expiry,10)||null,fitness_expiry:clean(body.fitness_expiry,10)||null,odometer_km:odo,current_location:clean(body.current_location,120)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("pns_vehicles").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Vehicle already registered or details invalid"},409);
+      await admin.from("pns_vehicle_audit_log").insert({entity_type:"vehicle",entity_id:data.id,action:"created",new_values:row,changed_by:actor});
+      return json({success:true,vehicle:data},201);
+    }
+    if(body.action==="vehicle_fuel_create") {
+      const id=clean(body.vehicle_id,50),date=clean(body.fuel_date,10),odo=Number(body.odometer_km),qty=Number(body.fuel_quantity),amount=Number(body.amount);
+      if(!id||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isFinite(odo)||odo<0||!Number.isFinite(qty)||qty<=0||!Number.isFinite(amount)||amount<0)return json({success:false,error:"Enter valid vehicle, date, odometer, fuel quantity and amount"},400);
+      const {data:v,error:ve}=await admin.from("pns_vehicles").select("id,odometer_km,status").eq("id",id).maybeSingle();
+      if(ve||!v)return json({success:false,error:"Vehicle not found"},404);
+      if(odo<Number(v.odometer_km))return json({success:false,error:"Odometer cannot be less than the last recorded reading"},409);
+      const job=clean(body.rt_job_id,50)||null;
+      if(job){const {data:j,error:je}=await admin.from("rt_jobs").select("id").eq("id",job).maybeSingle();if(je||!j)return json({success:false,error:"RT Job not found"},404);}
+      const row={vehicle_id:id,fuel_date:date,odometer_km:odo,fuel_quantity:qty,amount,fuel_station:clean(body.fuel_station,120)||null,receipt_number:clean(body.receipt_number,80)||null,rt_job_id:job,filled_by:clean(body.filled_by,100)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("pns_vehicle_fuel_logs").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Unable to save fuel entry"},500);
+      await admin.from("pns_vehicles").update({odometer_km:odo,updated_at:new Date().toISOString()}).eq("id",id);
+      await admin.from("pns_vehicle_audit_log").insert({entity_type:"fuel",entity_id:data.id,action:"created",new_values:row,changed_by:actor});
+      return json({success:true,entry:data},201);
+    }
+    if(body.action==="vehicle_service_create") {
+      const id=clean(body.vehicle_id,50),date=clean(body.service_date,10),type=clean(body.service_type,40),amount=Number(body.amount||0),description=clean(body.description,1000);
+      if(!id||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!["Periodic Service","Repair","Tyre","Battery","Insurance","PUC","Fitness","Other"].includes(type)||!description||!Number.isFinite(amount)||amount<0)return json({success:false,error:"Enter valid vehicle, date, service type, description and amount"},400);
+      const {data:v,error:ve}=await admin.from("pns_vehicles").select("id").eq("id",id).maybeSingle();if(ve||!v)return json({success:false,error:"Vehicle not found"},404);
+      const odo=body.odometer_km===""||body.odometer_km===null||body.odometer_km===undefined?null:Number(body.odometer_km);
+      if(odo!==null&&(!Number.isFinite(odo)||odo<0))return json({success:false,error:"Invalid odometer reading"},400);
+      const row={vehicle_id:id,service_date:date,service_type:type,odometer_km:odo,vendor_name:clean(body.vendor_name,120)||null,description,amount,next_service_date:clean(body.next_service_date,10)||null,next_service_odometer:body.next_service_odometer?Number(body.next_service_odometer):null,invoice_reference:clean(body.invoice_reference,80)||null,rt_job_id:clean(body.rt_job_id,50)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("pns_vehicle_service_logs").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Unable to save vehicle service record"},500);
+      await admin.from("pns_vehicle_audit_log").insert({entity_type:"service",entity_id:data.id,action:"created",new_values:row,changed_by:actor});
+      return json({success:true,entry:data},201);
+    }
+    if(body.action==="vehicle_allocate") {
+      const id=clean(body.vehicle_id,50),from=clean(body.allocated_from,40),employee=clean(body.employee_id,30)||null,job=clean(body.rt_job_id,50)||null;
+      if(!id||!from||(!employee&&!job))return json({success:false,error:"Select vehicle, start time and employee or RT Job"},400);
+      const {data:v,error:ve}=await admin.from("pns_vehicles").select("id,status").eq("id",id).maybeSingle();
+      if(ve||!v)return json({success:false,error:"Vehicle not found"},404);
+      if(v.status==="Under Maintenance"||v.status==="Inactive")return json({success:false,error:"Vehicle is not available for allocation"},409);
+      if(employee){const {data:e,error:ee}=await admin.from("employees").select("employee_id").eq("employee_id",employee).eq("employment_status","Active").maybeSingle();if(ee||!e)return json({success:false,error:"Active employee not found"},404);}
+      if(job){const {data:j,error:je}=await admin.from("rt_jobs").select("id").eq("id",job).maybeSingle();if(je||!j)return json({success:false,error:"RT Job not found"},404);}
+      const row={vehicle_id:id,rt_job_id:job,employee_id:employee,allocated_from:from,purpose:clean(body.purpose,300)||null,start_odometer:body.start_odometer?Number(body.start_odometer):null,created_by:actor};
+      const {data,error}=await admin.from("pns_vehicle_allocations").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Vehicle already has an active allocation or details are invalid"},409);
+      await admin.from("pns_vehicles").update({status:"Allocated",updated_at:new Date().toISOString()}).eq("id",id);
+      await admin.from("pns_vehicle_audit_log").insert({entity_type:"allocation",entity_id:data.id,action:"allocated",new_values:row,changed_by:actor});
+      return json({success:true,allocation:data},201);
+    }
+    if(body.action==="vehicle_allocation_complete") {
+      const id=clean(body.allocation_id,50),end=clean(body.allocated_to,40),odo=body.end_odometer===undefined||body.end_odometer===""?null:Number(body.end_odometer);
+      if(!id||!end|| (odo!==null&&(!Number.isFinite(odo)||odo<0)))return json({success:false,error:"Allocation ID, end time and valid odometer are required"},400);
+      const {data:old,error:oe}=await admin.from("pns_vehicle_allocations").select("*").eq("id",id).eq("status","Active").maybeSingle();
+      if(oe||!old)return json({success:false,error:"Active allocation not found"},404);
+      if(odo!==null&&old.start_odometer!==null&&odo<Number(old.start_odometer))return json({success:false,error:"End odometer cannot be lower than start odometer"},400);
+      const {data,error}=await admin.from("pns_vehicle_allocations").update({allocated_to:end,end_odometer:odo,status:"Completed"}).eq("id",id).eq("status","Active").select("*").single();
+      if(error)return json({success:false,error:"Unable to complete allocation"},409);
+      await admin.from("pns_vehicles").update({status:"Available",odometer_km:odo??undefined,updated_at:new Date().toISOString()}).eq("id",old.vehicle_id);
+      await admin.from("pns_vehicle_audit_log").insert({entity_type:"allocation",entity_id:id,action:"completed",old_values:old,new_values:data,changed_by:actor});
+      return json({success:true,allocation:data},200);
+    }
+    if(body.action==="vehicle_register") {
+      const [fuel,service,allocations]=await Promise.all([
+        admin.from("pns_vehicle_fuel_logs").select("*,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("fuel_date",{ascending:false}).limit(500),
+        admin.from("pns_vehicle_service_logs").select("*,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("service_date",{ascending:false}).limit(500),
+        admin.from("pns_vehicle_allocations").select("*,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("allocated_from",{ascending:false}).limit(500)
+      ]);
+      if(fuel.error||service.error||allocations.error)return json({success:false,error:"Unable to load vehicle registers"},500);
+      return json({success:true,fuel: fuel.data??[],services:service.data??[],allocations:allocations.data??[]});
+    }
     if(body.action==="dashboard_summary") {
       const today=new Date().toISOString().slice(0,10),monthStart=today.slice(0,7)+"-01";
       const [{data:jobs},{data:films},{data:invoices},{data:expenses},{data:stock},{data:leave},{data:employees}]=await Promise.all([
