@@ -850,7 +850,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "management_dashboard") {
       const month = requiredText(body.month, "Report month", 7);
-      if (!/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Report month must be YYYY-MM.");
+      if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Report month must be YYYY-MM.");
       const [year, monthNo] = month.split("-").map(Number);
       const from = `${month}-01`;
       const to = new Date(Date.UTC(year, monthNo, 0)).toISOString().slice(0,10);
