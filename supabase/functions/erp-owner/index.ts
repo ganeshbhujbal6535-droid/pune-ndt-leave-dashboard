@@ -483,7 +483,7 @@ Deno.serve(async (req: Request) => {
     }
     if(body.action==="incentive_rate_create") {
       const effective=clean(body.effective_from,10),threshold=Number(body.team_free_films),teamRate=Number(body.team_rate_per_film),singleRate=Number(body.single_rate_per_film);
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(effective)||!Number.isInteger(threshold)||threshold<0||!Number.isFinite(teamRate)||teamRate<0||!Number.isFinite(singleRate)||singleRate<0)return json({success:false,error:"Enter a valid effective date and non-negative incentive rates"},400);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(effective)||!Number.isInteger(threshold)||threshold<0||!Number.isFinite(teamRate)||teamRate<0||!Number.isFinite(singleRate)||singleRate<0)return json({success:false,error:"Enter a valid effective date and non-negative incentive rates"},400);
       const {data,error}=await admin.from("pns_incentive_rates").insert({effective_from:effective,team_free_films:threshold,team_rate_per_film:teamRate,single_rate_per_film:singleRate,created_by:actor}).select("*").single();
       if(error)return json({success:false,error:"Unable to save rate. Effective date may already exist."},409);
       return json({success:true,rate:data},201);
