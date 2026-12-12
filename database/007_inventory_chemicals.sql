@@ -1,6 +1,6 @@
 -- Pune NDT Services ERP: inventory, film stock and chemical register
 -- Apply after verified restorable backup and migrations 003-006.
-create table if not exists public.inventory_items (
+create sequence if not exists public.pns_inventory_item_seq start 1;\ncreate or replace function public.next_pns_inventory_item_code() returns text language sql security definer set search_path=public as $ select 'PNS-STK-'||lpad(nextval('public.pns_inventory_item_seq')::text,5,'0') $;\nrevoke all on function public.next_pns_inventory_item_code() from public,anon,authenticated;\ngrant execute on function public.next_pns_inventory_item_code() to service_role;\n\ncreate table if not exists public.inventory_items (
  id uuid primary key default gen_random_uuid(),
  item_code text not null unique,
  item_name text not null,
