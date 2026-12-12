@@ -94,26 +94,23 @@ function AttendanceWorkspace({client}){
 }
 
 function IncentiveWorkspace({client}){
- const [employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[notice,setNotice]=useState("");
- const [date,setDate]=useState(new Date().toISOString().slice(0,10)),[job,setJob]=useState(""),[customer,setCustomer]=useState("");
- const [teamSize,setTeamSize]=useState("1"),[operator1,setOperator1]=useState(""),[operator2,setOperator2]=useState(""),[films,setFilms]=useState(""),[drafts,setDrafts]=useState([]);
- useEffect(()=>{let live=true;(async()=>{try{const {data,error}=await client.functions.invoke("erp-admin",{body:{action:"employee_list"}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");if(live){const list=(data.employees||[]).filter(x=>x.employment_status==="Active");setEmployees(list);if(list[0])setOperator1(list[0].employee_id);if(list[1])setOperator2(list[1].employee_id);}}catch(e){if(live)setNotice("कर्मचारी यादी मिळाली नाही: "+e.message);}finally{if(live)setLoading(false);}})();return()=>{live=false}},[client]);
- const count=Math.max(0,Math.floor(Number(films)||0));
- const eligible=teamSize==="2"?Math.max(0,count-60):count;
- const perPerson=teamSize==="2"?eligible*7:eligible*10;
- const total=teamSize==="2"?perPerson*2:perPerson;
- const person1=employees.find(x=>x.employee_id===operator1),person2=employees.find(x=>x.employee_id===operator2);
+ const [employees,setEmployees]=useState([]),[entries,setEntries]=useState([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
+ const [date,setDate]=useState(new Date().toLocaleDateString("en-CA")),[job,setJob]=useState(""),[customer,setCustomer]=useState("");
+ const [teamSize,setTeamSize]=useState("1"),[operator1,setOperator1]=useState(""),[operator2,setOperator2]=useState(""),[films,setFilms]=useState("");
+ async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
+ async function loadEntries(){try{const d=await call("incentive_list");setEntries(d.incentives||[]);}catch(e){setNotice("Incentive Register लोड झाली नाही: "+e.message);}}
+ useEffect(()=>{let live=true;(async()=>{try{const d=await call("employee_list");if(live){const list=(d.employees||[]).filter(x=>x.employment_status==="Active");setEmployees(list);if(list[0])setOperator1(list[0].employee_id);if(list[1])setOperator2(list[1].employee_id);}const v=await call("incentive_list");if(live)setEntries(v.incentives||[]);}catch(e){if(live)setNotice("माहिती लोड झाली नाही: "+e.message);}finally{if(live)setLoading(false);}})();return()=>{live=false};},[client]);
+ const count=Math.max(0,Math.floor(Number(films)||0)),eligible=teamSize==="2"?Math.max(0,count-60):count,perPerson=eligible*(teamSize==="2"?7:10),total=perPerson*(teamSize==="2"?2:1);
  const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
- function add(e){e.preventDefault();if(!count){setNotice("कृपया Film Quantity टाका.");return;}if(!operator1|| (teamSize==="2"&&(!operator2||operator1===operator2))){setNotice("कृपया वेगळे दोन कर्मचारी निवडा.");return;}const record={id:Date.now(),date,job:job.trim(),customer:customer.trim(),teamSize,films:count,eligible,perPerson,total,operator1,operator2:teamSize==="2"?operator2:""};setDrafts(p=>[record,...p]);setNotice("Incentive calculation Draft मध्ये जोडले आहे. Database मध्ये सेव्ह झालेले नाही.");}
  const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
+ async function add(){if(!count){setNotice("कृपया Film Quantity टाका.");return;}if(!operator1||(teamSize==="2"&&(!operator2||operator1===operator2))){setNotice("कृपया वेगळे दोन कर्मचारी निवडा.");return;}setSaving(true);setNotice("");try{const d=await call("incentive_create",{incentive_date:date,job_reference:job.trim(),customer_site:customer.trim(),team_size:Number(teamSize),film_quantity:count,employee_ids:teamSize==="2"?[operator1,operator2]:[operator1]});setNotice("Incentive नोंद Development Database मध्ये Draft म्हणून सेव्ह झाली. प्रति कर्मचारी "+money(d.per_person_amount)+".");setFilms("");await loadEntries();}catch(e){setNotice("Incentive सेव्ह झाली नाही: "+e.message);}finally{setSaving(false);}}
+ async function approve(x){try{await call("incentive_approve",{id:x.id});setNotice("Incentive मंजूर झाली.");await loadEntries();}catch(e){setNotice("मंजुरी झाली नाही: "+e.message);}}
  return <div style={{display:"grid",gap:16}}>
-  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>RT Film Incentive Calculator</h2><p className="muted" style={{margin:0}}>Pune NDT Services — मंजूर incentive नियमांनुसार गणना.</p></div><span className="pill ready">Rule Preview</span></div>
-   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12,marginTop:18}}>
-    <div><b>Single Operator</b><p className="muted">पहिल्या Film पासून ₹10 / Film / Operator.</p></div><div><b>2-Person Team</b><p className="muted">पहिल्या 60 Films वर ₹0. 60 पेक्षा जास्त प्रत्येक Film साठी ₹7 / Person (₹14 / Team).</p></div>
-   </div>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>RT Film Incentive Register</h2><p className="muted" style={{margin:0}}>Pune NDT Services — मंजूर incentive नियम.</p></div><span className="pill ready">Database Connected</span></div>
+   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:12,marginTop:18}}><div><b>Single Operator</b><p className="muted">पहिल्या Film पासून ₹10 / Film / Operator.</p></div><div><b>2-Person Team</b><p className="muted">पहिल्या 60 Films वर ₹0. त्यानंतर ₹7 / Film / Person (₹14 Team).</p></div></div>
   </section>
   <section className="panel"><h3 style={{marginTop:0}}>New Incentive Entry</h3>
-   {loading?<p>कर्मचारी यादी लोड होत आहे...</p>:<form onSubmit={add} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
+   {loading?<p>कर्मचारी यादी लोड होत आहे...</p>:<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
     <label>RT Date<input style={field} type="date" value={date} onChange={e=>setDate(e.target.value)} required/></label>
     <label>RT Job / Report No.<input style={field} value={job} onChange={e=>setJob(e.target.value)} placeholder="PNS/RT/2026/001"/></label>
     <label>Customer / Site<input style={field} value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="Customer / Site name"/></label>
@@ -121,21 +118,18 @@ function IncentiveWorkspace({client}){
     <label>{teamSize==="2"?"Operator 1":"Operator"}<select style={field} value={operator1} onChange={e=>setOperator1(e.target.value)}>{employees.map(x=><option key={x.employee_id} value={x.employee_id}>{x.employee_id} — {x.employee_name}</option>)}</select></label>
     {teamSize==="2"&&<label>Operator 2<select style={field} value={operator2} onChange={e=>setOperator2(e.target.value)}>{employees.filter(x=>x.employee_id!==operator1).map(x=><option key={x.employee_id} value={x.employee_id}>{x.employee_id} — {x.employee_name}</option>)}</select></label>}
     <label>Total RT Films<input style={field} type="number" min="1" step="1" value={films} onChange={e=>setFilms(e.target.value)} required placeholder="Enter total films"/></label>
-   </form>}
-   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10,marginTop:16}}>
-    <div className="stat"><small>Total Films</small><b>{count}</b></div><div className="stat"><small>Incentive Eligible Films</small><b>{eligible}</b></div><div className="stat"><small>Per Person</small><b>{money(perPerson)}</b></div><div className="stat"><small>Total Team Incentive</small><b>{money(total)}</b></div>
-   </div>
+   </div>}
+   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10,marginTop:16}}><div className="stat"><small>Total Films</small><b>{count}</b></div><div className="stat"><small>Eligible Films</small><b>{eligible}</b></div><div className="stat"><small>Per Person</small><b>{money(perPerson)}</b></div><div className="stat"><small>Total Team Incentive</small><b>{money(total)}</b></div></div>
    {teamSize==="2"&&count<=60&&<p className="muted">2-Person Team साठी 60 Films पर्यंत Incentive लागू नाही.</p>}
-   <button onClick={add} disabled={loading||!employees.length||!count} style={{marginTop:14}}>Calculate & Add Draft</button>
+   <button onClick={add} disabled={loading||saving||!employees.length||!count} style={{marginTop:14}}>{saving?"Saving...":"Save Incentive Draft"}</button>
    {notice&&<p role="status">{notice}</p>}
   </section>
-  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Incentive Draft Register</h3><p className="muted">Refresh केल्यास Draft नोंदी नष्ट होतील; Payroll मध्ये समाविष्ट नाहीत.</p></div><span className="pill">{drafts.length} Draft Entries</span></div>
-   {drafts.length===0?<p className="muted">अद्याप Incentive Draft नाही.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:820}}><thead><tr>{["Date","Job","Team","Films","Eligible","Operator 1","Operator 2","Per Person","Total",""].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{drafts.map(x=><tr key={x.id}>{[x.date,x.job||"—",x.teamSize==="2"?"2-Person":"Single",x.films,x.eligible,x.operator1,x.operator2||"—",money(x.perPerson),money(x.total)].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}<td><button className="secondary" onClick={()=>setDrafts(p=>p.filter(y=>y.id!==x.id))}>Remove</button></td></tr>)}</tbody></table></div>}
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Incentive Register</h3><p className="muted">नोंदी Development Database मध्ये सेव्ह आहेत. Payroll साठी फक्त Approved नोंदी वापरायच्या.</p></div><span className="pill">{entries.length} Entries</span><button className="secondary" onClick={loadEntries}>Refresh</button></div>
+   {entries.length===0?<p className="muted">अद्याप Incentive नोंदी नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:850}}><thead><tr>{["Date","Employee","Team","Films","Eligible","Rate","Amount","Status","Action"].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{entries.map(x=>{const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;return <tr key={x.id}>{[x.incentive_date,emp?.employee_code+" — "+(emp?.full_name||""),x.team_size+" Person",x.film_quantity,x.eligible_film_quantity,money(x.rate_per_film),money(x.incentive_amount),x.approval_status].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}<td>{x.approval_status==="Draft"&&<button className="secondary" onClick={()=>approve(x)}>Approve</button>}</td></tr>})}</tbody></table></div>}
   </section>
-  <section className="panel"><h3 style={{marginTop:0}}>Implementation Status</h3><p className="muted">ही गणना मंजूर नियमांनुसार Preview आहे. Permanent Incentive Ledger, effective-date rate history, duplicate job prevention आणि Payroll integration सुरू करण्यासाठी सुरक्षित Development Database व owner-authorized server action आवश्यक आहे. Production Database मध्ये बदल केलेला नाही.</p></section>
+  <section className="panel"><h3 style={{marginTop:0}}>महत्त्वाची नोंद</h3><p className="muted">प्रत्येक Operator साठी स्वतंत्र Draft row सेव्ह होते. Single Operator ₹10/Film; 2-Person Team पहिल्या 60 Films वगळून ₹7/Film/Person. मंजुरी Owner कडूनच होते. Payroll integration पुढील टप्प्यात जोडले जाईल.</p></section>
  </div>;
 }
-
 
 function PayrollWorkspace({client}){
  const [employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[notice,setNotice]=useState("");
