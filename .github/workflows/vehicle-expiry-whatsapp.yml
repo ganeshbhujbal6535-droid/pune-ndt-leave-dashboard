@@ -1,0 +1,25 @@
+name: PNS Vehicle Expiry WhatsApp Alerts
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 2 * * *" # 08:10 IST daily
+permissions:
+  contents: read
+jobs:
+  notify-owner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Send due vehicle document alerts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          PNS_AUTOMATION_SECRET: ${{ secrets.PNS_AUTOMATION_SECRET }}
+        run: |
+          set -euo pipefail
+          : "${SUPABASE_URL:?Missing SUPABASE_URL secret}"
+          : "${PNS_AUTOMATION_SECRET:?Missing PNS_AUTOMATION_SECRET secret}"
+          curl --fail-with-body --silent --show-error \
+            -X POST "${SUPABASE_URL}/functions/v1/vehicle-expiry-alerts" \
+            -H "Content-Type: application/json" \
+            -H "x-pns-automation-secret: ${PNS_AUTOMATION_SECRET}" \
+            --data '{}'
