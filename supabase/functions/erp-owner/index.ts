@@ -241,6 +241,68 @@ Deno.serve(async (req: Request) => {
       if(error) return json({success:false,error:"Unable to load film entries"},500);
       return json({success:true,entries:data??[]});
     }
+    if(body.action==="party_list") {
+      const {data,error}=await admin.from("erp_parties").select("*").order("party_name").limit(1000);
+      if(error) return json({success:false,error:"Unable to load parties. Apply migration 006."},500);
+      return json({success:true,parties:data??[]});
+    }
+    if(body.action==="party_create") {
+      const name=clean(body.party_name,180),type=clean(body.party_type,20)||"Customer";
+      if(!name||!["Customer","Vendor","Both"].includes(type))return json({success:false,error:"Valid party name and type are required"},400);
+      const row={party_name:name,party_type:type,contact_person:clean(body.contact_person,120)||null,mobile:clean(body.mobile,30)||null,email:clean(body.email,160)||null,billing_address:clean(body.billing_address,1000)||null,site_address:clean(body.site_address,1000)||null,gstin:clean(body.gstin,15).toUpperCase()||null,state_code:clean(body.state_code,2)||null,pan:clean(body.pan,10).toUpperCase()||null,credit_days:Math.max(0,Math.min(365,Number(body.credit_days)||0)),opening_balance:Number(body.opening_balance)||0,remarks:clean(body.remarks,1000)||null,created_by:actor};
+      const {data,error}=await admin.from("erp_parties").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Unable to create customer/vendor"},500);
+      const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"party",entity_id:data.id,action:"created",new_values:row,changed_by:actor});
+      if(a)return json({success:false,error:"Party created, audit log failed"},500);
+      return json({success:true,party:data},201);
+    }
+    if(body.action==="rt_job_options") {
+      const {data,error}=await admin.from("rt_jobs").select("id,job_no,customer_name,site_name").order("created_at",{ascending:false}).limit(500);
+      if(error)return json({success:false,error:"Unable to load RT job options"},500);
+      return json({success:true,jobs:data??[]});
+    }
+    if(body.action==="quotation_list") {
+      const {data,error}=await admin.from("erp_quotations").select("*,erp_parties(party_name)").order("created_at",{ascending:false}).limit(500);
+      if(error)return json({success:false,error:"Unable to load quotations"},500);
+      return json({success:true,quotations:data??[]});
+    }
+    if(body.action==="quotation_create") {
+      const partyId=clean(body.party_id,50),lines=Array.isArray(body.items)?body.items:[];
+      if(!partyId||!lines.length||lines.length>100)return json({success:false,error:"Select a customer and add at least one item"},400);
+      const {data:party,error:partyError}=await admin.from("erp_parties").select("id,party_type,is_active").eq("id",partyId).maybeSingle();
+      if(partyError||!party||!party.is_active||!["Customer","Both"].includes(party.party_type))return json({success:false,error:"Active customer not found"},404);
+      const treatment=clean(body.gst_treatment,20)||"IGST";
+      if(!["IGST","CGST_SGST","EXEMPT","UNREGISTERED"].includes(treatment))return json({success:false,error:"Invalid GST treatment"},400);
+      const items=[];let subtotal=0,cgst=0,sgst=0,igst=0;
+      for(const x of lines){
+        const desc=clean(x.description,250),qty=Number(x.quantity),rate=Number(x.rate),gst=Number(x.gst_rate??18);
+        if(!desc||!Number.isFinite(qty)||qty<=0||!Number.isFinite(rate)||rate<0||!Number.isFinite(gst)||gst<0||gst>100)return json({success:false,error:"Invalid quotation line item"},400);
+        const taxable=Math.round(qty*rate*100)/100, tax=treatment==="EXEMPT"||treatment==="UNREGISTERED"?0:Math.round(taxable*gst)/100;
+        subtotal+=taxable;
+        if(treatment==="CGST_SGST"){cgst+=Math.round(tax/2*100)/100;sgst+=Math.round(tax/2*100)/100;}else if(treatment==="IGST")igst+=tax;
+        items.push({description:desc,hsn_sac:clean(x.hsn_sac,20)||null,quantity:qty,unit:clean(x.unit,30)||"Job",rate,gst_rate:gst,taxable_amount:taxable,line_total:taxable+tax});
+      }
+      const discount=Number(body.discount_amount)||0;if(discount<0||discount>subtotal)return json({success:false,error:"Invalid discount"},400);
+      const ratio=subtotal?((subtotal-discount)/subtotal):0;
+      subtotal=Math.round((subtotal-discount)*100)/100;cgst=Math.round(cgst*ratio*100)/100;sgst=Math.round(sgst*ratio*100)/100;igst=Math.round(igst*ratio*100)/100;
+      const total=Math.round((subtotal+cgst+sgst+igst)*100)/100;
+      const {data:no,error:noError}=await admin.rpc("next_pns_document_no",{doc_type:"QUOTE"});
+      if(noError||!no)return json({success:false,error:"Quotation number generator unavailable"},503);
+      const row={quotation_no:no,party_id:partyId,quotation_date:body.quotation_date||new Date().toISOString().slice(0,10),valid_until:body.valid_until||null,subject:clean(body.subject,200)||null,reference_no:clean(body.reference_no,100)||null,place_of_supply:clean(body.place_of_supply,100)||null,gst_treatment:treatment,subtotal,discount_amount:discount,cgst_amount:cgst,sgst_amount:sgst,igst_amount:igst,grand_total:total,status:"Draft",terms:clean(body.terms,2000)||null,notes:clean(body.notes,1000)||null,created_by:actor};
+      const {data:q,error:qError}=await admin.from("erp_quotations").insert(row).select("*").single();
+      if(qError)return json({success:false,error:"Unable to create quotation"},500);
+      const {error:itemError}=await admin.from("erp_quotation_items").insert(items.map(x=>({...x,quotation_id:q.id})));
+      if(itemError){await admin.from("erp_quotations").delete().eq("id",q.id);return json({success:false,error:"Unable to save quotation items"},500);}
+      const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"quotation",entity_id:q.id,action:"created",new_values:{...row,items},changed_by:actor});
+      if(a)return json({success:false,error:"Quotation saved, audit log failed"},500);
+      return json({success:true,quotation:q,items},201);
+    }
+    if(body.action==="quotation_items_list") {
+      const id=clean(body.quotation_id,50);if(!id)return json({success:false,error:"Quotation ID required"},400);
+      const {data,error}=await admin.from("erp_quotation_items").select("*").eq("quotation_id",id).order("id");
+      if(error)return json({success:false,error:"Unable to load quotation items"},500);
+      return json({success:true,items:data??[]});
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
