@@ -40,7 +40,9 @@ Deno.serve(async (req: Request) => {
     if (!token) return json({ success: false, error: "Authentication required." }, 401);
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const secretKeysRaw = Deno.env.get("SUPABASE_SECRET_KEYS");
+    const secretKeys = secretKeysRaw ? JSON.parse(secretKeysRaw) : {};
+    const serviceKey = secretKeys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const ownerUserId = Deno.env.get("ERP_OWNER_USER_ID");
     if (!supabaseUrl || !serviceKey || !ownerUserId) {
       console.error("ERP API configuration incomplete.");
@@ -158,9 +160,10 @@ Deno.serve(async (req: Request) => {
       if (!employee) throw new Error("Employee not found.");
       const checkIn = optionalText(body.check_in, 40);
       const checkOut = optionalText(body.check_out, 40);
-      const { data, error } = await admin.from("attendance_records").upsert({
+      const record = {
         employee_id: employee.id,
         attendance_date: attendanceDate,
+        shift_id: null,
         attendance_status: body.attendance_status,
         check_in: checkIn,
         check_out: checkOut,
@@ -169,9 +172,16 @@ Deno.serve(async (req: Request) => {
         overtime_minutes: Math.max(0, Number(body.overtime_minutes) || 0),
         remarks: optionalText(body.remarks, 500),
         entered_by: authData.user.id,
-      }, { onConflict: "employee_id,attendance_date,shift_id" }).select("*").single();
-      if (error) throw error;
-      return json({ success: true, attendance: data });
+      };
+      const { data: existing, error: lookupError } = await admin.from("attendance_records")
+        .select("id").eq("employee_id", employee.id)
+        .eq("attendance_date", attendanceDate).is("shift_id", null).maybeSingle();
+      if (lookupError) throw lookupError;
+      const write = existing
+        ? await admin.from("attendance_records").update(record).eq("id", existing.id).select("*").single()
+        : await admin.from("attendance_records").insert(record).select("*").single();
+      if (write.error) throw write.error;
+      return json({ success: true, attendance: write.data });
     }
 
     if (action === "attendance_approve") {
