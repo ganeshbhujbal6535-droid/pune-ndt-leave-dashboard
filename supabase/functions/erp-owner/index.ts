@@ -352,6 +352,60 @@ Deno.serve(async (req: Request) => {
       if(a)return json({success:false,error:"Receipt posted, audit log failed"},500);
       return json({success:true,receipt,balance_due:bal,status});
     }
+    if(body.action==="inventory_item_list") {
+      const {data,error}=await admin.from("inventory_items").select("*").order("category").order("item_name");
+      if(error)return json({success:false,error:"Unable to load inventory. Apply migration 007."},500);
+      return json({success:true,items:data??[]});
+    }
+    if(body.action==="inventory_item_create") {
+      const name=clean(body.item_name,180),category=clean(body.category,30),unit=clean(body.unit,20)||"Nos";
+      if(!name||!["Film","Chemical","Consumable","Equipment","Other"].includes(category))return json({success:false,error:"Item name and valid category are required"},400);
+      const reorder=Number(body.reorder_level)||0,rate=Number(body.average_rate)||0;
+      if(reorder<0||rate<0)return json({success:false,error:"Reorder level and rate cannot be negative"},400);
+      const {count,error:countError}=await admin.from("inventory_items").select("id",{count:"exact",head:true});
+      if(countError)return json({success:false,error:"Unable to generate item code"},500);
+      const itemCode="PNS-STK-"+String((count??0)+1).padStart(5,"0");
+      const row={item_code:itemCode,item_name:name,category,brand:clean(body.brand,100)||null,specification:clean(body.specification,250)||null,unit,reorder_level:reorder,average_rate:rate,storage_location:clean(body.storage_location,120)||null,batch_tracking:body.batch_tracking!==false,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("inventory_items").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Unable to create inventory item; refresh and retry"},500);
+      const {error:a}=await admin.from("inventory_audit_log").insert({entity_type:"inventory_item",entity_id:data.id,action:"created",new_values:row,changed_by:actor});
+      if(a)return json({success:false,error:"Item created, audit log failed"},500);
+      return json({success:true,item:data},201);
+    }
+    if(body.action==="inventory_move") {
+      const itemId=clean(body.item_id,50),type=clean(body.transaction_type,20),qty=Number(body.quantity),rate=Number(body.unit_rate??0);
+      if(!itemId||!["Opening","Inward","Issue","Return","Wastage","Adjustment"].includes(type)||!Number.isFinite(qty)||qty<=0||!Number.isFinite(rate)||rate<0)return json({success:false,error:"Valid item, movement type, quantity and rate required"},400);
+      const {data,error}=await admin.rpc("pns_inventory_move",{p_item_id:itemId,p_type:type,p_qty:qty,p_rate:rate,p_date:body.transaction_date||new Date().toISOString().slice(0,10),p_batch:clean(body.batch_no,100),p_expiry:body.expiry_date||null,p_reference:clean(body.reference_no,100),p_issued_to:clean(body.issued_to,120),p_rt_job_id:clean(body.rt_job_id,50)||null,p_remarks:clean(body.remarks,500),p_actor:actor});
+      if(error)return json({success:false,error:error.message?.includes("Insufficient stock")?"Insufficient stock": "Stock movement failed; check item and migration 007"},400);
+      const tx=data?.transaction;
+      const {error:a}=await admin.from("inventory_audit_log").insert({entity_type:"stock_transaction",entity_id:tx?.id,action:type.toLowerCase(),new_values:data,changed_by:actor});
+      if(a)return json({success:false,error:"Stock updated, audit log failed; contact administrator"},500);
+      return json({success:true,transaction:tx,balance:data?.balance});
+    }
+    if(body.action==="inventory_transaction_list") {
+      const itemId=clean(body.item_id,50);
+      let query=admin.from("inventory_stock_transactions").select("*,inventory_items(item_code,item_name,unit)").order("transaction_date",{ascending:false}).limit(1000);
+      if(itemId)query=query.eq("item_id",itemId);
+      const {data,error}=await query;
+      if(error)return json({success:false,error:"Unable to load stock transactions"},500);
+      return json({success:true,transactions:data??[]});
+    }
+    if(body.action==="chemical_disposal_list") {
+      const {data,error}=await admin.from("chemical_disposal_register").select("*").order("generation_date",{ascending:false}).limit(1000);
+      if(error)return json({success:false,error:"Unable to load chemical register"},500);
+      return json({success:true,records:data??[]});
+    }
+    if(body.action==="chemical_disposal_create") {
+      const name=clean(body.chemical_name,150),type=clean(body.chemical_type,30),qty=Number(body.quantity);
+      if(!name||!["Developer","Fixer","Stop Bath","Other"].includes(type)||!Number.isFinite(qty)||qty<=0)return json({success:false,error:"Chemical name, type and positive quantity are required"},400);
+      const row={chemical_name:name,chemical_type:type,batch_no:clean(body.batch_no,100)||null,quantity:qty,unit:clean(body.unit,20)||"Litre",generation_date:body.generation_date||new Date().toISOString().slice(0,10),disposal_date:body.disposal_date||null,disposal_method:clean(body.disposal_method,250)||null,authorized_vendor:clean(body.authorized_vendor,150)||null,manifest_reference:clean(body.manifest_reference,100)||null,handled_by:clean(body.handled_by,100)||null,approved_by:clean(body.approved_by,100)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      if(row.disposal_date&&row.disposal_date<row.generation_date)return json({success:false,error:"Disposal date cannot be before generation date"},400);
+      const {data,error}=await admin.from("chemical_disposal_register").insert(row).select("*").single();
+      if(error)return json({success:false,error:"Unable to save chemical record"},500);
+      const {error:a}=await admin.from("inventory_audit_log").insert({entity_type:"chemical_disposal",entity_id:data.id,action:"record_created",new_values:row,changed_by:actor});
+      if(a)return json({success:false,error:"Chemical record saved, audit log failed"},500);
+      return json({success:true,record:data},201);
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
