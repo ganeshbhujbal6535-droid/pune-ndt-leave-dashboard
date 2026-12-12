@@ -406,6 +406,57 @@ Deno.serve(async (req: Request) => {
       if(a)return json({success:false,error:"Chemical record saved, audit log failed"},500);
       return json({success:true,record:data},201);
     }
+    if(body.action==="equipment_list") {
+      const {data,error}=await admin.from("ndt_equipment").select("*,ndt_equipment_service_log(service_type,service_date,next_due_date,certificate_number)").order("equipment_name");
+      if(error)return json({success:false,error:"Unable to load equipment. Apply migration 008."},500);
+      return json({success:true,equipment:data??[]});
+    }
+    if(body.action==="equipment_create") {
+      const name=clean(body.equipment_name,160),type=clean(body.equipment_type,30);
+      if(!name||!["X-ray","Gamma Camera","Survey Meter","Dosimeter","Film Processor","IQI","Other"].includes(type))return json({success:false,error:"Equipment name and valid type are required"},400);
+      const {count,error:countError}=await admin.from("ndt_equipment").select("id",{count:"exact",head:true});if(countError)return json({success:false,error:"Unable to generate equipment code"},500);
+      const code="PNS-EQP-"+String((count??0)+1).padStart(4,"0");
+      const row={equipment_code:code,equipment_name:name,equipment_type:type,make_model:clean(body.make_model,150)||null,serial_number:clean(body.serial_number,100)||null,source_type:clean(body.source_type,50)||null,source_activity:clean(body.source_activity,50)||null,purchase_date:body.purchase_date||null,commissioning_date:body.commissioning_date||null,calibration_due:body.calibration_due||null,maintenance_due:body.maintenance_due||null,current_location:clean(body.current_location,150)||null,status:clean(body.status,30)||"Active",remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("ndt_equipment").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save equipment"},500);
+      const {error:a}=await admin.from("ndt_quality_safety_audit_log").insert({entity_type:"equipment",entity_id:data.id,action:"created",new_values:row,changed_by:actor});if(a)return json({success:false,error:"Equipment saved, audit log failed"},500);
+      return json({success:true,equipment:data},201);
+    }
+    if(body.action==="equipment_service_create") {
+      const id=clean(body.equipment_id,50),type=clean(body.service_type,30);
+      if(!id||!["Calibration","Maintenance","Repair","Performance Test","Other"].includes(type)||!body.service_date)return json({success:false,error:"Equipment, service type and service date required"},400);
+      const row={equipment_id:id,service_type:type,service_date:body.service_date,next_due_date:body.next_due_date||null,certificate_number:clean(body.certificate_number,100)||null,service_provider:clean(body.service_provider,150)||null,findings:clean(body.findings,1000)||null,cost:Number(body.cost)||0,remarks:clean(body.remarks,500)||null,entered_by:actor};
+      const {data,error}=await admin.from("ndt_equipment_service_log").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save service record"},500);
+      const patch=type==="Calibration"?{calibration_due:row.next_due_date}:type==="Maintenance"?{maintenance_due:row.next_due_date}:{};
+      if(Object.keys(patch).length)await admin.from("ndt_equipment").update(patch).eq("id",id);
+      await admin.from("ndt_quality_safety_audit_log").insert({entity_type:"equipment_service",entity_id:data.id,action:type.toLowerCase(),new_values:row,changed_by:actor});
+      return json({success:true,record:data},201);
+    }
+    if(body.action==="personnel_document_list") {
+      const {data,error}=await admin.from("ndt_personnel_documents").select("*,employees(employee_name)").order("expiry_date");
+      if(error)return json({success:false,error:"Unable to load personnel certificates"},500);
+      return json({success:true,documents:data??[]});
+    }
+    if(body.action==="personnel_document_create") {
+      const employeeId=clean(body.employee_id,30),type=clean(body.document_type,40);
+      if(!employeeId||!["ASNT Level II","RSO Certificate","TLD Badge","Medical Fitness","Training","Identity","Other"].includes(type))return json({success:false,error:"Employee and valid document type required"},400);
+      const row={employee_id:employeeId,document_type:type,certificate_number:clean(body.certificate_number,100)||null,issuing_authority:clean(body.issuing_authority,150)||null,issue_date:body.issue_date||null,expiry_date:body.expiry_date||null,verification_status:"Pending",remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("ndt_personnel_documents").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save certificate record"},500);
+      await admin.from("ndt_quality_safety_audit_log").insert({entity_type:"personnel_document",entity_id:data.id,action:"record_created",new_values:row,changed_by:actor});
+      return json({success:true,document:data},201);
+    }
+    if(body.action==="safety_event_list") {
+      const {data,error}=await admin.from("ndt_safety_events").select("*").order("event_date",{ascending:false}).limit(500);
+      if(error)return json({success:false,error:"Unable to load safety events"},500);
+      return json({success:true,events:data??[]});
+    }
+    if(body.action==="safety_event_create") {
+      const type=clean(body.event_type,40),desc=clean(body.description,1500);
+      if(!desc||!["Radiation Survey","TLD Review","Source Movement","Emergency Drill","Incident","Near Miss","Safety Inspection","Other"].includes(type))return json({success:false,error:"Event type and description are required"},400);
+      const row={event_type:type,location:clean(body.location,150)||null,reference_number:clean(body.reference_number,100)||null,description:desc,corrective_action:clean(body.corrective_action,1500)||null,reported_by:clean(body.reported_by,100)||null,reviewed_by:clean(body.reviewed_by,100)||null,status:"Open",created_by:actor};
+      const {data,error}=await admin.from("ndt_safety_events").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save safety event"},500);
+      await admin.from("ndt_quality_safety_audit_log").insert({entity_type:"safety_event",entity_id:data.id,action:"created",new_values:row,changed_by:actor});
+      return json({success:true,event:data},201);
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
