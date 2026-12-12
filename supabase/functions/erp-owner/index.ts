@@ -457,6 +457,19 @@ Deno.serve(async (req: Request) => {
       await admin.from("ndt_quality_safety_audit_log").insert({entity_type:"safety_event",entity_id:data.id,action:"created",new_values:row,changed_by:actor});
       return json({success:true,event:data},201);
     }
+    if(body.action==="expense_list") {
+      const {data,error}=await admin.from("erp_expenses").select("*,erp_parties(party_name),rt_jobs(job_no)").order("expense_date",{ascending:false}).limit(1000);
+      if(error)return json({success:false,error:"Unable to load expenses"},500);
+      return json({success:true,expenses:data??[]});
+    }
+    if(body.action==="expense_create") {
+      const category=clean(body.category,80),description=clean(body.description,500),amount=Number(body.amount),gst=Number(body.gst_amount)||0;
+      if(!category||!description||!Number.isFinite(amount)||amount<0||!Number.isFinite(gst)||gst<0)return json({success:false,error:"Expense category, description and valid amount required"},400);
+      const row={expense_date:body.expense_date||new Date().toISOString().slice(0,10),category,description,vendor_party_id:clean(body.vendor_party_id,50)||null,amount,gst_amount:gst,payment_mode:clean(body.payment_mode,30)||null,reference_no:clean(body.reference_no,100)||null,rt_job_id:clean(body.rt_job_id,50)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data,error}=await admin.from("erp_expenses").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to save expense"},500);
+      const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"expense",entity_id:data.id,action:"created",new_values:row,changed_by:actor});if(a)return json({success:false,error:"Expense saved, audit log failed"},500);
+      return json({success:true,expense:data},201);
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
