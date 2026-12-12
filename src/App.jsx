@@ -363,7 +363,7 @@ function InventoryWorkspace({client}){
   </div><button style={{marginTop:14}} onClick={addItem}>Add Item to Draft Stock Register</button></section>
   <section className="panel"><h3 style={{marginTop:0}}>Stock Receipt / Issue</h3><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12}}>
    <label>Inventory Item<select style={field} value={txnItem} onChange={e=>setTxnItem(e.target.value)}><option value="">Select Item</option>{itemsData.map(x=><option key={x.id} value={x.id}>{x.code} — {x.name}</option>)}</select></label>
-   <label>Transaction Type<select style={field} value={txnType} onChange={e=>setTxnType(e.target.value)}><option>Receipt</option><option>Issue</option><option>Adjustment</option></select></label>
+   <label>Transaction Type<select style={field} value={txnType} onChange={e=>setTxnType(e.target.value)}><option>Receipt</option><option>Issue</option></select></label>
    <label>Quantity<input style={field} type="number" min="0.01" step="0.01" value={qty} onChange={e=>setQty(e.target.value)}/></label>
    <label>Transaction Date<input style={field} type="date" value={txnDate} onChange={e=>setTxnDate(e.target.value)}/></label>
    <label>Issued To Employee<select style={field} value={person} onChange={e=>setPerson(e.target.value)}><option value="">Select Employee</option>{employees.map(x=><option key={x.employee_id} value={x.employee_id}>{x.employee_name}</option>)}</select></label>
