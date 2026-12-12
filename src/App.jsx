@@ -4,7 +4,7 @@ import { Activity, BadgeIndianRupee, BriefcaseBusiness, CalendarDays, ClipboardC
 
 const items=[
 ["dashboard","Dashboard","Overview",LayoutDashboard,"Active"],
-["hr","HR & Employees","People",Users,"In development"],
+["hr","HR & Employees","People",Users,"Implemented"],
 ["attendance","Attendance & Shifts","People",CalendarDays,"Planned"],
 ["leave","Leave Management","People",ClipboardCheck,"Existing module"],
 ["incentives","Incentives","People",BadgeIndianRupee,"Planned"],
@@ -33,8 +33,8 @@ function EmployeeMaster({client}){
  function change(k,v){setForm(p=>({...p,[k]:v}));}
  function edit(x){setEditing(x.id);setForm({employee_id:x.employee_id||"",employee_name:x.employee_name||"",mobile_number:x.mobile_number||"",designation:x.designation||"",joining_date:x.joining_date||"",weekly_off:x.weekly_off||"Sunday"});}
  function reset(){setEditing("");setForm(blank);}
- async function save(e){e.preventDefault();if(!/^\d{10,15}$/.test(form.mobile_number.replace(/\D/g,""))){setNotice("कृपया योग्य मोबाइल नंबर टाका.");return;}setSaving(true);setNotice("");try{const payload={...form,mobile_number:form.mobile_number.replace(/\D/g,"")};await call(editing?"employee_update":"employee_create",editing?{id:editing,...payload}:payload);setNotice(editing?"कर्मचारी माहिती अपडेट झाली.":"नवीन कर्मचारी नोंदवला.");reset();await load();}catch(e){setNotice("सेव्ह करता आले नाही: "+e.message);}finally{setSaving(false);}}
- async function status(x){const next=x.employment_status==="Active"?"Inactive":"Active";if(!confirm(x.employee_name+" यांचा status "+next+" करायचा?"))return;try{await call("employee_status",{id:x.id,employment_status:next});setNotice("कर्मचारी status अपडेट झाला.");await load();}catch(e){setNotice("Status बदलता आला नाही: "+e.message);}}
+ async function save(e){e.preventDefault();if(!/^\d{10,15}$/.test(form.mobile_number.replace(/\D/g,""))){setNotice("कृपया योग्य मोबाइल नंबर टाका.");return;}setSaving(true);setNotice("");try{const payload={...form,mobile_number:form.mobile_number.replace(/\D/g,"")};await call(editing?"employee_update":"employee_create",editing?{id:editing,...payload}:payload);reset();await load();setNotice(editing?"कर्मचारी माहिती अपडेट झाली.":"नवीन कर्मचारी नोंदवला.");}catch(e){setNotice("सेव्ह करता आले नाही: "+e.message);}finally{setSaving(false);}}
+ async function status(x){const next=x.employment_status==="Active"?"Inactive":"Active";if(!confirm(x.employee_name+" यांचा status "+next+" करायचा?"))return;try{await call("employee_status",{id:x.id,employment_status:next});await load();setNotice("कर्मचारी status अपडेट झाला.");}catch(e){setNotice("Status बदलता आला नाही: "+e.message);}}
  const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
  return <div style={{display:"grid",gap:18}}>
   <section className="panel">
