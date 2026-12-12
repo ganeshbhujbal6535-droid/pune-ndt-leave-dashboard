@@ -470,6 +470,24 @@ Deno.serve(async (req: Request) => {
       const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"expense",entity_id:data.id,action:"created",new_values:row,changed_by:actor});if(a)return json({success:false,error:"Expense saved, audit log failed"},500);
       return json({success:true,expense:data},201);
     }
+    if(body.action==="dashboard_summary") {
+      const today=new Date().toISOString().slice(0,10),monthStart=today.slice(0,7)+"-01";
+      const [{data:jobs},{data:films},{data:invoices},{data:expenses},{data:stock},{data:leave},{data:employees}]=await Promise.all([
+        admin.from("rt_jobs").select("id,status"),
+        admin.from("rt_film_entries").select("film_qty,reshoot_qty,exposure_date").gte("exposure_date",monthStart).lte("exposure_date",today),
+        admin.from("erp_invoices").select("grand_total,balance_due,status,invoice_date").neq("status","Cancelled").gte("invoice_date",monthStart).lte("invoice_date",today),
+        admin.from("erp_expenses").select("amount,gst_amount,expense_date").gte("expense_date",monthStart).lte("expense_date",today),
+        admin.from("inventory_items").select("id,item_name,item_code,current_stock,reorder_level,unit").eq("is_active",true),
+        admin.from("leave_requests").select("id").eq("status","pending"),
+        admin.from("employees").select("employee_id").eq("employment_status","Active")
+      ]);
+      const activeJobs=(jobs??[]).filter(x=>!["Completed","Cancelled"].includes(x.status)).length;
+      const filmCount=(films??[]).reduce((a,x)=>a+Number(x.film_qty||0),0),reshoots=(films??[]).reduce((a,x)=>a+Number(x.reshoot_qty||0),0);
+      const billed=(invoices??[]).reduce((a,x)=>a+Number(x.grand_total||0),0),outstanding=(invoices??[]).reduce((a,x)=>a+Number(x.balance_due||0),0);
+      const expenseTotal=(expenses??[]).reduce((a,x)=>a+Number(x.amount||0)+Number(x.gst_amount||0),0);
+      const lowStock=(stock??[]).filter(x=>Number(x.current_stock)<=Number(x.reorder_level));
+      return json({success:true,as_of:today,month_start:monthStart,active_employees:employees?.length??0,active_jobs:activeJobs,pending_leaves:leave?.length??0,month_films:filmCount,month_reshoots:reshoots,month_billed:billed,month_outstanding:outstanding,month_expenses:expenseTotal,low_stock_count:lowStock.length,low_stock:lowStock.slice(0,10)});
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
