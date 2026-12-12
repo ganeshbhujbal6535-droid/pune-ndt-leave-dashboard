@@ -132,44 +132,54 @@ function IncentiveWorkspace({client}){
 }
 
 function PayrollWorkspace({client}){
- const [employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[notice,setNotice]=useState("");
- const [month,setMonth]=useState(new Date().toISOString().slice(0,7)),[employee,setEmployee]=useState("");
- const [monthly,setMonthly]=useState(""),[payable,setPayable]=useState("26"),[paid,setPaid]=useState("26"),[otHours,setOtHours]=useState("0"),[otRate,setOtRate]=useState("0"),[incentive,setIncentive]=useState("0"),[advance,setAdvance]=useState("0"),[deduction,setDeduction]=useState("0"),[drafts,setDrafts]=useState([]);
- useEffect(()=>{let live=true;(async()=>{try{const {data,error}=await client.functions.invoke("erp-admin",{body:{action:"employee_list"}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");if(live){const list=(data.employees||[]).filter(x=>x.employment_status==="Active");setEmployees(list);if(list[0])setEmployee(list[0].employee_id);}}catch(e){if(live)setNotice("कर्मचारी यादी मिळाली नाही: "+e.message);}finally{if(live)setLoading(false);}})();return()=>{live=false}},[client]);
- const num=v=>Math.max(0,Number(v)||0), base=num(monthly), days=num(payable), worked=Math.min(num(paid),days), earned=days?base*worked/days:0, overtime=num(otHours)*num(otRate), inc=num(incentive), adv=num(advance), other=num(deduction), gross=earned+overtime+inc, totalDed=adv+other, net=gross-totalDed;
- const selected=employees.find(e=>e.employee_id===employee),money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
+ const [employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
+ const [month,setMonth]=useState(new Date().toLocaleDateString("en-CA").slice(0,7)),[employee,setEmployee]=useState("");
+ const [payable,setPayable]=useState("26"),[monthly,setMonthly]=useState("0"),[otRate,setOtRate]=useState("0"),[advance,setAdvance]=useState("0"),[pf,setPf]=useState("0"),[esi,setEsi]=useState("0"),[pt,setPt]=useState("0"),[tds,setTds]=useState("0"),[deduction,setDeduction]=useState("0");
+ const [preview,setPreview]=useState(null),[entries,setEntries]=useState([]),[period,setPeriod]=useState(null);
+ async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
+ useEffect(()=>{let live=true;(async()=>{try{const d=await call("employee_list");if(live){const list=(d.employees||[]).filter(x=>x.employment_status==="Active");setEmployees(list);if(list[0])setEmployee(list[0].employee_id);}}catch(e){if(live)setNotice("कर्मचारी यादी मिळाली नाही: "+e.message);}finally{if(live)setLoading(false);}})();return()=>{live=false};},[client]);
+ async function loadRegister(){try{const d=await call("payroll_list",{month});setPeriod(d.period);setEntries(d.entries||[]);}catch(e){setNotice("Payroll Register लोड झाली नाही: "+e.message);}}
+ useEffect(()=>{if(month)loadRegister();},[month,client]);
+ useEffect(()=>{if(!employee||!month||!payable)return;let live=true;(async()=>{try{const d=await call("payroll_preview",{employee_id:employee,month,payable_days:Number(payable)});if(live){setPreview(d);setMonthly(String(d.fixed_salary||0));}}catch(e){if(live){setPreview(null);setNotice("Payroll माहिती मिळाली नाही: "+e.message);}}})();return()=>{live=false};},[employee,month,payable,client]);
+ const num=v=>Math.max(0,Number(v)||0),salary=num(monthly),days=num(payable),paid=Number(preview?.paid_days||0),otHours=Number(preview?.approved_overtime_hours||0),inc=Number(preview?.approved_incentive||0),earned=days?salary*Math.min(paid,days)/days:0,overtime=otHours*num(otRate),gross=earned+overtime+inc,totalDed=num(advance)+num(pf)+num(esi)+num(pt)+num(tds)+num(deduction),net=gross-totalDed;
+ const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
  const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
- function add(){if(!selected||!base||!days||worked>days){setNotice("कृपया कर्मचारी, Monthly Salary आणि योग्य दिवस भरा.");return;}if(net<0){setNotice("एकूण कपात Gross Earnings पेक्षा जास्त असू शकत नाही.");return;}const record={id:Date.now(),month,employee,employeeName:selected.employee_name,monthly:base,payable:days,paid:worked,earned,overtime,inc,adv,other,gross,totalDed,net};setDrafts(p=>[record,...p]);setNotice("Payslip Draft तयार झाला. तो सेव्ह/मंजूर किंवा वितरित झालेला नाही.");}
- const input=(label,value,set,type="number",step="0.01")=><label>{label}<input style={field} type={type} min={type==="number"?"0":undefined} step={step} value={value} onChange={e=>set(e.target.value)}/></label>;
+ const input=(label,value,set,step="0.01")=><label>{label}<input style={field} type="number" min="0" step={step} value={value} onChange={e=>set(e.target.value)}/></label>;
+ async function save(){if(!preview||!salary||!days){setNotice("कर्मचारी, पगार आणि Payable Days तपासा.");return;}if(paid>days){setNotice("Attendance Paid Days हे Payable Days पेक्षा जास्त आहेत. आधी Attendance तपासा.");return;}if(net<0){setNotice("एकूण कपात Gross Earnings पेक्षा जास्त असू शकत नाही.");return;}setSaving(true);setNotice("");try{const d=await call("payroll_save",{employee_id:employee,month,payable_days:days,fixed_salary:salary,overtime_rate:num(otRate),advance_recovery:num(advance),pf_deduction:num(pf),esi_deduction:num(esi),professional_tax:num(pt),tds_deduction:num(tds),other_deductions:num(deduction)});setNotice("Payroll entry Database मध्ये सेव्ह झाली. Net Pay: "+money(d.calculation.net_amount));await loadRegister();}catch(e){setNotice("Payroll सेव्ह झाली नाही: "+e.message);}finally{setSaving(false);}}
+ async function approve(){if(!period||!entries.length)return;try{await call("payroll_approve",{month});setNotice("या महिन्याचे Payroll Owner कडून Approved झाले.");await loadRegister();}catch(e){setNotice("Payroll मंजूर झाले नाही: "+e.message);}}
  return <div style={{display:"grid",gap:16}}>
-  <section className="panel"><h2 style={{margin:"0 0 5px"}}>Payroll & Payslip Calculator</h2><p className="muted" style={{margin:0}}>महिन्याचे वेतन, उपस्थिती, OT, Incentive आणि कपातींचा Draft हिशोब.</p>
+  <section className="panel"><h2 style={{margin:"0 0 5px"}}>Payroll & Payslip Register</h2><p className="muted" style={{margin:0}}>Attendance, Approved OT आणि Approved Incentive वर आधारित वेतन गणना. Payroll Database मध्ये सेव्ह होते.</p>
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginTop:16}}>
     <label>Salary Month<input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
     <label>Employee<select style={field} value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.employee_id} value={e.employee_id}>{e.employee_id} — {e.employee_name}</option>)}</select></label>
-    {input("Monthly Fixed Salary (₹)",monthly,setMonthly)}
-    {input("Payable Days",payable,setPayable,"number","1")}
-    {input("Paid Days",paid,setPaid,"number","1")}
-    {input("OT Hours",otHours,setOtHours)}
+    {input("Payable Days",payable,setPayable,"1")}
+    {input("Fixed Monthly Salary (₹)",monthly,setMonthly)}
     {input("OT Rate per Hour (₹)",otRate,setOtRate)}
-    {input("Approved Incentive (₹)",incentive,setIncentive)}
     {input("Advance Recovery (₹)",advance,setAdvance)}
+    {input("PF Deduction (₹)",pf,setPf)}
+    {input("ESI Deduction (₹)",esi,setEsi)}
+    {input("Professional Tax (₹)",pt,setPt)}
+    {input("TDS Deduction (₹)",tds,setTds)}
     {input("Other Deductions (₹)",deduction,setDeduction)}
    </div>
    {loading&&<p>कर्मचारी यादी लोड होत आहे...</p>}
-   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginTop:18}}>
-    {[["Earned Fixed Salary",earned],["Overtime",overtime],["Incentive",inc],["Gross Earnings",gross],["Total Deductions",totalDed],["Net Pay",net]].map(([k,v])=><div className="stat" key={k}><small>{k}</small><b>{money(v)}</b></div>)}
-   </div>
-   <p className="muted">Formula: Fixed Salary × Paid Days ÷ Payable Days; + OT + Approved Incentive − Advance − Other Deductions.</p>
-   <button onClick={add} disabled={loading||!employees.length||!base}>Create Payslip Draft</button>
+   {preview&&<div style={{marginTop:16}}><p className="muted">Attendance नोंदी: {preview.attendance_records} | Paid Days: {paid} | Approved OT: {otHours.toFixed(2)} तास | Approved Incentive: {money(inc)}</p>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10}}>
+     {[["Earned Salary",earned],["Approved OT",overtime],["Approved Incentive",inc],["Gross Earnings",gross],["Total Deductions",totalDed],["Net Pay",net]].map(([k,v])=><div className="stat" key={k}><small>{k}</small><b>{money(v)}</b></div>)}
+    </div>
+   </div>}
+   <p className="muted">Paid Days: Present = 1, Half Day = 0.5. OT आणि Incentive फक्त Approved नोंदींमधून घेतले जातात. Statutory deductions सध्या Owner ने तपासून manual भरायच्या आहेत.</p>
+   <button onClick={save} disabled={loading||saving||!preview||!employee||!salary}>{saving?"Saving...":"Save Employee Payroll Draft"}</button>
    {notice&&<p role="status">{notice}</p>}
   </section>
-  <section className="panel"><h3 style={{marginTop:0}}>Monthly Payslip Draft Register</h3><p className="muted">ही नोंद फक्त या browser session मध्ये आहे. Refresh केल्यास Draft नष्ट होतील.</p>
-   {drafts.length===0?<p className="muted">अद्याप Payslip Draft नाही.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:760}}><thead><tr>{["Month","Employee","Paid Days","Gross","Deductions","Net Pay",""].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{drafts.map(x=><tr key={x.id}>{[x.month,x.employeeName+" ("+x.employee+")",x.paid+"/"+x.payable,money(x.gross),money(x.totalDed),money(x.net)].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}<td><button className="secondary" onClick={()=>setDrafts(p=>p.filter(y=>y.id!==x.id))}>Remove</button></td></tr>)}</tbody></table></div>}
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Monthly Payroll Register — {month}</h3><p className="muted">सर्व कर्मचारी नोंदी सेव्ह झाल्यावर Owner Approval द्या.</p></div><span className="pill">{entries.length} Employees</span><button className="secondary" onClick={loadRegister}>Refresh</button></div>
+   {period&&<p><b>Period Status:</b> {period.status}</p>}
+   {entries.length===0?<p className="muted">या महिन्याचे Payroll entries अजून सेव्ह नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:900}}><thead><tr>{["Employee","Paid Days","OT Hours","Incentive","Gross","Deductions","Net Pay","Payment"].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{entries.map(x=>{const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;return <tr key={x.id}>{[emp?.employee_code+" — "+(emp?.full_name||""),x.paid_days,x.overtime_hours,money(x.incentive_amount),money(x.gross_amount),money(Number(x.advance_recovery)+Number(x.pf_deduction)+Number(x.esi_deduction)+Number(x.professional_tax)+Number(x.tds_deduction)+Number(x.other_deductions)),money(x.net_amount),x.payment_status].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}</tr>})}</tbody></table></div>}
+   {period?.status==="Draft"&&entries.length>0&&<button onClick={approve} style={{marginTop:14}}>Approve Monthly Payroll</button>}
   </section>
-  <section className="panel"><h3 style={{marginTop:0}}>Policy & Release Controls</h3><ul className="muted"><li>PF, ESI, Professional Tax, TDS आणि इतर statutory deductions सध्या auto-calculate होत नाहीत; अधिकृत applicability व company policy निश्चित झाल्यावरच जोडले जातील.</li><li>OT rate, payable days, salary components आणि incentive payroll मध्ये समाविष्ट करण्यापूर्वी Owner approval आवश्यक.</li><li>Permanent payroll ledger, payslip PDF, bank statement export आणि audit trail अजून जोडलेले नाहीत.</li><li>Production database मध्ये कोणताही बदल केलेला नाही.</li></ul></section>
+  <section className="panel"><h3 style={{marginTop:0}}>Payroll Controls</h3><ul className="muted"><li>Payroll is saved as Draft and can be updated until Owner approval.</li><li>Approved payroll period is locked against further edits.</li><li>PF, ESI, Professional Tax and TDS are manual inputs; confirm legal applicability and amounts before saving.</li><li>Payment status remains Pending; bank transfer and payslip PDF release are separate future steps.</li></ul></section>
  </div>;
 }
-
 
 function AccountsWorkspace(){
  const [type,setType]=useState("Tax Invoice"),[number,setNumber]=useState("PNS/INV/2026-27/001"),[date,setDate]=useState(new Date().toISOString().slice(0,10)),[customer,setCustomer]=useState(""),[gstin,setGstin]=useState(""),[place,setPlace]=useState(""),[due,setDue]=useState(""),[gst,setGst]=useState("18"),[tds,setTds]=useState("0"),[tdsBase,setTdsBase]=useState("taxable"),[rows,setRows]=useState([{id:1,description:"Industrial Radiography Testing (RT)",qty:"1",rate:""}]),[received,setReceived]=useState("0"),[drafts,setDrafts]=useState([]),[notice,setNotice]=useState("");
