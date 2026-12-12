@@ -1,6 +1,6 @@
 -- Pune NDT Services ERP: equipment, calibration, safety and competency register
 -- Apply after verified backup and migrations 003-007.
-create table if not exists public.ndt_equipment (
+create sequence if not exists public.pns_equipment_seq start 1;\ncreate or replace function public.next_pns_equipment_code() returns text language sql security definer set search_path=public as $ select 'PNS-EQP-'||lpad(nextval('public.pns_equipment_seq')::text,4,'0') $;\nrevoke all on function public.next_pns_equipment_code() from public,anon,authenticated;\ngrant execute on function public.next_pns_equipment_code() to service_role;\n\ncreate table if not exists public.ndt_equipment (
  id uuid primary key default gen_random_uuid(),
  equipment_code text not null unique,
  equipment_name text not null,
