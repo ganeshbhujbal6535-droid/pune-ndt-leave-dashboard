@@ -16,7 +16,7 @@ DATE="$(date -u +%F)"
 MONTH="$(date -u +%Y-%m)"
 BASE="pns-supabase-${DATE}"
 pg_dump "$SUPABASE_DB_URL" --format=custom --no-owner --no-acl --verbose --file "$TMP/${BASE}.dump"
-gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" --symmetric --cipher-algo AES256 --output "$TMP/${BASE}.dump.gpg" "$TMP/${BASE}.dump"
+printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output "$TMP/${BASE}.dump.gpg" "$TMP/${BASE}.dump"
 upload_drive_file() {
   local file="$1" name="$2" token response id
   token="$(curl -fsS -X POST https://oauth2.googleapis.com/token \
