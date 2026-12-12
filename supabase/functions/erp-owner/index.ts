@@ -174,6 +174,73 @@ Deno.serve(async (req: Request) => {
       await admin.from("payroll_audit_log").insert({payroll_run_id:runId,action:"run_locked",old_values:{status:"approved"},new_values:{status:"locked"},changed_by:actor});
       return json({success:true,run:locked});
     }
+    if(body.action==="rt_job_list") {
+      const {data:jobs,error}=await admin.from("rt_jobs").select("*").order("created_at",{ascending:false}).limit(500);
+      if(error) return json({success:false,error:"Unable to load RT jobs. Apply migration 005 first."},500);
+      const ids=(jobs??[]).map(j=>j.id);
+      const {data:films, error:filmError}=ids.length?await admin.from("rt_film_entries").select("rt_job_id,film_qty,reshoot_qty").in("rt_job_id",ids):{data:[],error:null};
+      if(filmError) return json({success:false,error:"Unable to load film summary"},500);
+      const summary=new Map<string,{films:number,reshoots:number}>();
+      for(const f of films??[]){const v=summary.get(f.rt_job_id)??{films:0,reshoots:0};v.films+=Number(f.film_qty);v.reshoots+=Number(f.reshoot_qty);summary.set(f.rt_job_id,v);}
+      return json({success:true,jobs:(jobs??[]).map(j=>({...j,film_summary:summary.get(j.id)??{films:0,reshoots:0}}))});
+    }
+    if(body.action==="rt_job_create") {
+      const customer=clean(body.customer_name,160),site=clean(body.site_name,160);
+      if(!customer||!site) return json({success:false,error:"Customer name and site name are required"},400);
+      const count=body.operator_count===undefined?1:Number(body.operator_count);
+      if(!Number.isInteger(count)||count<1||count>20) return json({success:false,error:"Operator count must be 1 to 20"},400);
+      const priority=clean(body.priority,12)||"Normal",status="Open";
+      if(!["Low","Normal","High","Urgent"].includes(priority)) return json({success:false,error:"Invalid job priority"},400);
+      const shift=clean(body.shift_code,20)||null;
+      if(shift&&!["Day","Night","Rotational"].includes(shift)) return json({success:false,error:"Invalid shift"},400);
+      const {data:jobNo,error:noError}=await admin.rpc("next_pns_rt_job_no");
+      if(noError||!jobNo) return json({success:false,error:"RT job number generator unavailable. Apply migration 005."},503);
+      const row={job_no:jobNo,customer_name:customer,customer_contact:clean(body.customer_contact,40)||null,po_number:clean(body.po_number,80)||null,po_date:body.po_date||null,site_name:site,site_address:clean(body.site_address,300)||null,drawing_number:clean(body.drawing_number,100)||null,code_standard:clean(body.code_standard,120)||null,job_description:clean(body.job_description,1000)||null,priority,status,planned_date:body.planned_date||null,assigned_team:clean(body.assigned_team,250)||null,operator_count:count,supervisor:clean(body.supervisor,120)||null,shift_code:shift,vehicle_number:clean(body.vehicle_number,30)||null,remarks:clean(body.remarks,1000)||null,created_by:actor};
+      const {data,error}=await admin.from("rt_jobs").insert(row).select("*").single();
+      if(error) return json({success:false,error:"Unable to create RT job. Check required fields and migration 005."},500);
+      const {error:auditError}=await admin.from("rt_job_audit_log").insert({rt_job_id:data.id,action:"job_created",new_values:row,changed_by:actor});
+      if(auditError) return json({success:false,error:"Job created, but audit log failed. Contact administrator."},500);
+      return json({success:true,job:data},201);
+    }
+    if(body.action==="rt_job_update") {
+      const id=clean(body.rt_job_id,50);
+      if(!id) return json({success:false,error:"RT job ID required"},400);
+      const allowed=["customer_name","customer_contact","po_number","po_date","site_name","site_address","drawing_number","code_standard","job_description","priority","status","planned_date","assigned_team","operator_count","supervisor","shift_code","vehicle_number","remarks"];
+      const patch:Record<string,unknown>={};
+      for(const k of allowed) if(Object.prototype.hasOwnProperty.call(body,k)) patch[k]=body[k];
+      if(!Object.keys(patch).length) return json({success:false,error:"No job fields supplied"},400);
+      if("priority" in patch&&!["Low","Normal","High","Urgent"].includes(String(patch.priority))) return json({success:false,error:"Invalid priority"},400);
+      if("status" in patch&&!["Open","Scheduled","In Progress","On Hold","Completed","Cancelled"].includes(String(patch.status))) return json({success:false,error:"Invalid job status"},400);
+      if("operator_count" in patch&&(!Number.isInteger(patch.operator_count)||Number(patch.operator_count)<1||Number(patch.operator_count)>20)) return json({success:false,error:"Operator count must be 1 to 20"},400);
+      if("shift_code" in patch&&patch.shift_code&&!["Day","Night","Rotational"].includes(String(patch.shift_code))) return json({success:false,error:"Invalid shift"},400);
+      const {data:old,error:readError}=await admin.from("rt_jobs").select("*").eq("id",id).maybeSingle();
+      if(readError||!old) return json({success:false,error:"RT job not found"},404);
+      patch.updated_at=new Date().toISOString();
+      const {data,error}=await admin.from("rt_jobs").update(patch).eq("id",id).select("*").single();
+      if(error) return json({success:false,error:"Unable to update RT job"},500);
+      const {error:auditError}=await admin.from("rt_job_audit_log").insert({rt_job_id:id,action:"job_updated",old_values:old,new_values:patch,changed_by:actor});
+      if(auditError) return json({success:false,error:"Job updated, but audit log failed. Contact administrator."},500);
+      return json({success:true,job:data});
+    }
+    if(body.action==="rt_film_entry_create") {
+      const jobId=clean(body.rt_job_id,50),qty=Number(body.film_qty),reshoot=Number(body.reshoot_qty??0);
+      if(!jobId||!body.exposure_date||!Number.isInteger(qty)||qty<0||!Number.isInteger(reshoot)||reshoot<0||reshoot>qty) return json({success:false,error:"Job, exposure date and valid film / reshoot quantities are required"},400);
+      const {data:job,error:jobError}=await admin.from("rt_jobs").select("id,job_no,status").eq("id",jobId).maybeSingle();
+      if(jobError||!job) return json({success:false,error:"RT job not found"},404);
+      const row={rt_job_id:jobId,exposure_date:body.exposure_date,film_type:clean(body.film_type,60)||null,film_size:clean(body.film_size,40)||null,film_qty:qty,exposure_type:clean(body.exposure_type,40)||null,report_number:clean(body.report_number,80)||null,reshoot_qty:reshoot,reshoot_reason:clean(body.reshoot_reason,500)||null,remarks:clean(body.remarks,500)||null,entered_by:actor};
+      const {data,error}=await admin.from("rt_film_entries").insert(row).select("*").single();
+      if(error) return json({success:false,error:"Unable to save film entry"},500);
+      const {error:auditError}=await admin.from("rt_job_audit_log").insert({rt_job_id:jobId,film_entry_id:data.id,action:"film_entry_created",new_values:row,changed_by:actor});
+      if(auditError) return json({success:false,error:"Film entry saved, but audit log failed. Contact administrator."},500);
+      return json({success:true,entry:data,job_no:job.job_no},201);
+    }
+    if(body.action==="rt_film_entry_list") {
+      const jobId=clean(body.rt_job_id,50);
+      if(!jobId) return json({success:false,error:"RT job ID required"},400);
+      const {data,error}=await admin.from("rt_film_entries").select("*").eq("rt_job_id",jobId).order("exposure_date",{ascending:false}).order("created_at",{ascending:false});
+      if(error) return json({success:false,error:"Unable to load film entries"},500);
+      return json({success:true,entries:data??[]});
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
