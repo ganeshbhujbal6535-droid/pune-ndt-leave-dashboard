@@ -504,8 +504,7 @@ function ManagementDashboard({client,mode="dashboard"}){
    ["Incentives","Approved Amount",data.incentives.approved_amount],["Incentives","Films",data.incentives.films],
    ["RT Operations","Jobs",data.operations.jobs],["RT Operations","RT Reports",data.operations.rt_reports],
    ["Invoices","Total",data.invoices.total],["Invoices","Outstanding",data.invoices.outstanding]];
-  const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
-");
+  const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="PNS_Management_Report_"+data.month+".csv";a.click();URL.revokeObjectURL(url);
  }
