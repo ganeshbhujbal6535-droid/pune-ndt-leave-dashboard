@@ -47,7 +47,7 @@ function EmployeeMaster({client}){
     <label>Joining Date<input style={field} type="date" value={form.joining_date} onChange={e=>change("joining_date",e.target.value)}/></label>
     <label>Monthly Fixed Salary (₹)<input style={field} type="number" min="0" step="0.01" value={form.fixed_monthly_salary} onChange={e=>change("fixed_monthly_salary",e.target.value)}/></label>
     <label>Bank Name<input style={field} value={form.bank_name} onChange={e=>change("bank_name",e.target.value)} placeholder="Bank name"/></label>
-    <label>Bank Account Last 4 Digits<input style={field} inputMode="numeric" maxLength={4} value={form.bank_account_last4} onChange={e=>change("bank_account_last4",e.target.value.replace(/\\D/g,"").slice(0,4))} placeholder="1234"/></label>
+    <label>Bank Account Last 4 Digits<input style={field} inputMode="numeric" maxLength={4} value={form.bank_account_last4} onChange={e=>change("bank_account_last4",e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="1234"/></label>
     <label>IFSC Code<input style={field} value={form.ifsc_code} onChange={e=>change("ifsc_code",e.target.value.toUpperCase())} placeholder="ABCD0123456"/></label>
     <label>Weekly Off<select style={field} value={form.weekly_off} onChange={e=>change("weekly_off",e.target.value)}>{["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].map(d=><option key={d}>{d}</option>)}</select></label>
     <div style={{display:"flex",gap:8,alignItems:"end"}}><button disabled={saving} type="submit">{saving?"Saving...":editing?"Update Employee":"Add Employee"}</button>{editing&&<button type="button" className="secondary" onClick={reset}>Cancel</button>}</div>
