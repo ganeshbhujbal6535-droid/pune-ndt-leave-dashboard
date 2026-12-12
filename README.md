@@ -20,3 +20,15 @@ Integrated owner-only ERP for Pune NDT Services.
 - Browser code must use publishable Supabase key only.
 - Privileged actions must be authenticated and owner-authorized server-side.
 - Keep employee leave and attendance data private.
+
+## Encrypted Google Drive backup automation
+A daily GitHub Actions workflow is provided at `.github/workflows/supabase-backup.yml`.
+It creates a PostgreSQL custom-format dump, encrypts it with GPG AES-256, uploads it to a dedicated Google Drive folder, and prunes daily archives older than 30 days and monthly archives older than 12 months. It does not alter the Supabase database.
+
+Required GitHub Actions repository secrets (never commit these):
+- `SUPABASE_DB_URL` — database connection string from Supabase Database settings (use the direct or session-pooler URI and URL-encode special characters).
+- `BACKUP_ENCRYPTION_PASSPHRASE` — strong unique passphrase; store it separately in a password manager.
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` — OAuth credentials with Google Drive file access.
+- `GOOGLE_DRIVE_FOLDER_ID` — dedicated Drive folder ID.
+
+The workflow is not operational until all secrets are configured. Run it manually once, verify the encrypted archive exists in Drive, then perform a restore drill into a separate non-production Supabase project. Never store the encryption passphrase beside the backup.
