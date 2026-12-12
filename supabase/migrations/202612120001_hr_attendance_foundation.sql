@@ -73,4 +73,75 @@ alter table public.employee_profiles enable row level security;
 alter table public.attendance_shifts enable row level security;
 alter table public.attendance_records enable row level security;
 
+
+-- Maintain updated_at consistently for editable HR and attendance rows.
+create or replace function public.erp_set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $
+begin
+  new.updated_at = now();
+  return new;
+end;
+$;
+
+drop trigger if exists employee_profiles_set_updated_at on public.employee_profiles;
+create trigger employee_profiles_set_updated_at
+before update on public.employee_profiles
+for each row execute function public.erp_set_updated_at();
+
+drop trigger if exists attendance_records_set_updated_at on public.attendance_records;
+create trigger attendance_records_set_updated_at
+before update on public.attendance_records
+for each row execute function public.erp_set_updated_at();
+
+-- Immutable change history for attendance edits and approvals.
+create table if not exists public.attendance_audit_log (
+  id bigint generated always as identity primary key,
+  attendance_record_id uuid not null,
+  employee_id text not null,
+  action text not null check (action in ('INSERT','UPDATE','DELETE')),
+  old_values jsonb,
+  new_values jsonb,
+  changed_by uuid references auth.users(id) on delete set null,
+  changed_at timestamptz not null default now()
+);
+
+create index if not exists attendance_audit_log_record_idx
+  on public.attendance_audit_log(attendance_record_id, changed_at desc);
+
+create or replace function public.erp_audit_attendance()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if tg_op = 'INSERT' then
+    insert into public.attendance_audit_log
+      (attendance_record_id, employee_id, action, new_values, changed_by)
+    values (new.id, new.employee_id, 'INSERT', to_jsonb(new), auth.uid());
+    return new;
+  elsif tg_op = 'UPDATE' then
+    insert into public.attendance_audit_log
+      (attendance_record_id, employee_id, action, old_values, new_values, changed_by)
+    values (new.id, new.employee_id, 'UPDATE', to_jsonb(old), to_jsonb(new), auth.uid());
+    return new;
+  else
+    insert into public.attendance_audit_log
+      (attendance_record_id, employee_id, action, old_values, changed_by)
+    values (old.id, old.employee_id, 'DELETE', to_jsonb(old), auth.uid());
+    return old;
+  end if;
+end;
+$;
+
+drop trigger if exists attendance_records_audit on public.attendance_records;
+create trigger attendance_records_audit
+after insert or update or delete on public.attendance_records
+for each row execute function public.erp_audit_attendance();
+
+alter table public.attendance_audit_log enable row level security;
+
 -- No public/anon/authenticated policies are intentionally created in this foundation migration.
