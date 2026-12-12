@@ -908,6 +908,65 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+
+    if (action === "rt_job_costing_list") {
+      const [jobsRes, costsRes, filmsRes, reportsRes, stockRes] = await Promise.all([
+        admin.from("rt_jobs").select("id,job_number,project_name,status,planned_date,customers(customer_name),customer_sites(site_name),rt_job_team(employees(employee_code,full_name))").order("created_at",{ascending:false}).limit(500),
+        admin.from("rt_job_cost_entries").select("*,rt_jobs(job_number,project_name),employees(employee_code,full_name)").order("entry_date",{ascending:false}).limit(3000),
+        admin.from("rt_film_entries").select("job_id,film_type,film_size,film_quantity,reshoot_quantity,reshoot_reason,exposure_date"),
+        admin.from("rt_reports").select("id,job_id,overall_result,report_number"),
+        admin.from("stock_transactions").select("job_id,transaction_type,quantity,inventory_items(item_name,item_code,unit)").not("job_id","is",null)
+      ]);
+      for (const r of [jobsRes,costsRes,filmsRes,reportsRes,stockRes]) if(r.error) throw r.error;
+      const costs=costsRes.data??[], films=filmsRes.data??[], reports=reportsRes.data??[], stock=stockRes.data??[];
+      const jobs=(jobsRes.data??[]).map((job:any)=>{
+        const jobCosts=costs.filter((x:any)=>x.job_id===job.id);
+        const jobFilms=films.filter((x:any)=>x.job_id===job.id);
+        const jobReports=reports.filter((x:any)=>x.job_id===job.id);
+        const jobStock=stock.filter((x:any)=>x.job_id===job.id);
+        const costTotal=jobCosts.filter((x:any)=>x.entry_type==="Cost").reduce((n:number,x:any)=>n+Number(x.amount||0),0);
+        const revenueTotal=jobCosts.filter((x:any)=>x.entry_type==="Revenue").reduce((n:number,x:any)=>n+Number(x.amount||0),0);
+        const filmQuantity=jobFilms.reduce((n:number,x:any)=>n+Number(x.film_quantity||0),0);
+        const reshootQuantity=jobFilms.reduce((n:number,x:any)=>n+Number(x.reshoot_quantity||0),0);
+        const issueQuantity=jobStock.filter((x:any)=>x.transaction_type==="Issue").reduce((n:number,x:any)=>n+Number(x.quantity||0),0);
+        return {...job,cost_total:costTotal,revenue_total:revenueTotal,profit_loss:revenueTotal-costTotal,film_quantity:filmQuantity,reshoot_quantity:reshootQuantity,rt_report_count:jobReports.length,stock_issue_quantity:issueQuantity,cost_entries:jobCosts,film_entries:jobFilms,rt_reports:jobReports,stock_issues:jobStock};
+      });
+      return json({success:true,jobs,cost_categories:["Film Consumption","Source Loading","Labour","Travel / Conveyance","Vehicle / Fuel","Accommodation","Other Cost","Service Revenue","Other Revenue"]});
+    }
+
+    if (action === "rt_job_cost_save") {
+      const jobNumber=requiredText(body.job_number,"Job number",60);
+      const entryType=requiredText(body.entry_type,"Entry type",20);
+      if(!["Cost","Revenue"].includes(entryType)) throw new Error("Entry type must be Cost or Revenue.");
+      const categories:Record<string,string[]> = {
+        Cost:["Film Consumption","Source Loading","Labour","Travel / Conveyance","Vehicle / Fuel","Accommodation","Other Cost"],
+        Revenue:["Service Revenue","Other Revenue"]
+      };
+      const category=requiredText(body.category,"Category",80);
+      if(!categories[entryType].includes(category)) throw new Error("Category does not match entry type.");
+      const description=requiredText(body.description,"Description",200);
+      const quantity=Number(body.quantity??1),rate=Number(body.rate??0);
+      if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(rate)||rate<0) throw new Error("Quantity must be greater than zero and rate cannot be negative.");
+      const {data:job,error:jobError}=await admin.from("rt_jobs").select("id").eq("job_number",jobNumber).maybeSingle();
+      if(jobError) throw jobError;
+      if(!job) throw new Error("RT Job not found.");
+      let employeeId=null;
+      const employeeCode=optionalText(body.employee_code,30);
+      if(employeeCode){
+        const {data:employee,error}=await admin.from("employees").select("id").eq("employee_code",employeeCode).eq("is_active",true).maybeSingle();
+        if(error) throw error;
+        if(!employee) throw new Error("Employee not found or inactive.");
+        employeeId=employee.id;
+      }
+      const {data,error}=await admin.from("rt_job_cost_entries").insert({
+        job_id:job.id,entry_date:requiredText(body.entry_date,"Entry date",10),entry_type,category,description,
+        quantity,unit:requiredText(body.unit??"Nos","Unit",20),rate,employee_id:employeeId,
+        reference_number:optionalText(body.reference_number,100),remarks:optionalText(body.remarks,1000),entered_by:authData.user.id
+      }).select("*").single();
+      if(error) throw error;
+      return json({success:true,entry:data},201);
+    }
+
     return json({ success: false, error: "Unsupported action." }, 400);
   } catch (error) {
     console.error("ERP admin request failed:", error);
