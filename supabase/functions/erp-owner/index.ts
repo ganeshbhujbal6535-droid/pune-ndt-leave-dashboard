@@ -523,6 +523,13 @@ Deno.serve(async (req: Request) => {
       const {data,error}=await q;if(error)return json({success:false,error:"Unable to load incentive register"},500);
       return json({success:true,entries:data??[]});
     }
+    if(body.action==="payroll_apply_incentives") {
+      const runId=clean(body.payroll_run_id,50);
+      if(!runId)return json({success:false,error:"Payroll run ID required"},400);
+      const {data,error}=await admin.rpc("pns_apply_incentives_to_payroll",{p_run_id:runId,p_actor:actor});
+      if(error)return json({success:false,error:error.message||"Unable to apply incentives. Apply migration 010 first."},409);
+      return json({success:true,result:data});
+    }
     if(body.action==="dashboard_summary") {
       const today=new Date().toISOString().slice(0,10),monthStart=today.slice(0,7)+"-01";
       const [{data:jobs},{data:films},{data:invoices},{data:expenses},{data:stock},{data:leave},{data:employees}]=await Promise.all([
