@@ -93,6 +93,19 @@ Deno.serve(async (req: Request) => {
       if(error) return json({success:false,error:"Unable to load payroll runs"},500);
       return json({success:true,runs:data??[]});
     }
+    if(body.action==="payroll_export_data") {
+      const runId=clean(body.payroll_run_id,50);
+      if(!runId) return json({success:false,error:"Payroll run ID required"},400);
+      const {data:run,error:runError}=await admin.from("payroll_runs").select("*").eq("id",runId).maybeSingle();
+      if(runError||!run) return json({success:false,error:"Payroll run not found"},404);
+      const {data:items,error:itemError}=await admin.from("payroll_items").select("*").eq("payroll_run_id",runId).order("employee_id");
+      if(itemError) return json({success:false,error:"Unable to load payroll export"},500);
+      const ids=(items??[]).map(x=>x.employee_id);
+      const {data:employees,error:employeeError}=ids.length?await admin.from("employees").select("employee_id,bank_name,bank_account_name,bank_account_number,bank_ifsc,mobile_number").in("employee_id",ids):{data:[],error:null};
+      if(employeeError) return json({success:false,error:"Unable to load employee bank details"},500);
+      const bankById=new Map((employees??[]).map(e=>[e.employee_id,e]));
+      return json({success:true,run,items:(items??[]).map(item=>({...item,bank:bankById.get(item.employee_id)??null}))});
+    }
     if(body.action==="payroll_items_list") {
       const runId=clean(body.payroll_run_id,50);
       if(!runId) return json({success:false,error:"Payroll run ID required"},400);
