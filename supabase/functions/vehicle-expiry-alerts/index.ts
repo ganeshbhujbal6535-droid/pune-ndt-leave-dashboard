@@ -33,6 +33,7 @@ Deno.serve(async(req)=>{
    if(retryError||!retry){skipped.push({vehicle:v.vehicle_number,document:label,stage,reason:"Already sent, recently attempted, or alert log unavailable"});continue;}
    claim=retry;claimError=null;
   }
+  if(!claim)continue;
   const status=days===0?"Expires today":`${days} days remaining`;
   const body={messaging_product:"whatsapp",to:ownerPhone,type:"template",template:{name:template,language:{code:language},components:[{type:"body",parameters:[{type:"text",text:v.vehicle_number},{type:"text",text:label},{type:"text",text:expiry},{type:"text",text:status}]}]}};
   try{
