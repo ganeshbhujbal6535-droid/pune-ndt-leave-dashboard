@@ -303,6 +303,55 @@ Deno.serve(async (req: Request) => {
       if(error)return json({success:false,error:"Unable to load quotation items"},500);
       return json({success:true,items:data??[]});
     }
+    if(body.action==="invoice_list") {
+      const {data,error}=await admin.from("erp_invoices").select("*,erp_parties(party_name)").order("invoice_date",{ascending:false}).limit(1000);
+      if(error)return json({success:false,error:"Unable to load invoices"},500);
+      return json({success:true,invoices:data??[]});
+    }
+    if(body.action==="invoice_create") {
+      const partyId=clean(body.party_id,50),lines=Array.isArray(body.items)?body.items:[];
+      if(!partyId||!lines.length||lines.length>100)return json({success:false,error:"Select a customer and add invoice items"},400);
+      const {data:party,error:partyError}=await admin.from("erp_parties").select("id,party_type,is_active").eq("id",partyId).maybeSingle();
+      if(partyError||!party||!party.is_active||!["Customer","Both"].includes(party.party_type))return json({success:false,error:"Active customer not found"},404);
+      const treatment=clean(body.gst_treatment,20)||"IGST";
+      if(!["IGST","CGST_SGST","EXEMPT","UNREGISTERED"].includes(treatment))return json({success:false,error:"Invalid GST treatment"},400);
+      const items=[];let subtotal=0,cgst=0,sgst=0,igst=0;
+      for(const x of lines){const desc=clean(x.description,250),qty=Number(x.quantity),rate=Number(x.rate),gst=Number(x.gst_rate??18);if(!desc||!Number.isFinite(qty)||qty<=0||!Number.isFinite(rate)||rate<0||!Number.isFinite(gst)||gst<0||gst>100)return json({success:false,error:"Invalid invoice item"},400);const taxable=Math.round(qty*rate*100)/100,tax=treatment==="EXEMPT"||treatment==="UNREGISTERED"?0:Math.round(taxable*gst)/100;subtotal+=taxable;if(treatment==="CGST_SGST"){cgst+=Math.round(tax/2*100)/100;sgst+=Math.round(tax/2*100)/100;}else if(treatment==="IGST")igst+=tax;items.push({description:desc,hsn_sac:clean(x.hsn_sac,20)||null,quantity:qty,unit:clean(x.unit,30)||"Job",rate,gst_rate:gst,taxable_amount:taxable,line_total:taxable+tax});}
+      const discount=Number(body.discount_amount)||0;if(discount<0||discount>subtotal)return json({success:false,error:"Invalid discount"},400);
+      const ratio=subtotal?(subtotal-discount)/subtotal:0;subtotal=Math.round((subtotal-discount)*100)/100;cgst=Math.round(cgst*ratio*100)/100;sgst=Math.round(sgst*ratio*100)/100;igst=Math.round(igst*ratio*100)/100;
+      const tds=Number(body.tds_amount)||0;if(tds<0)return json({success:false,error:"Invalid TDS amount"},400);
+      const total=Math.round((subtotal+cgst+sgst+igst-tds+(Number(body.round_off)||0))*100)/100;if(total<0)return json({success:false,error:"Invoice total cannot be negative"},400);
+      const {data:no,error:noError}=await admin.rpc("next_pns_document_no",{doc_type:"INVOICE"});if(noError||!no)return json({success:false,error:"Invoice number generator unavailable"},503);
+      const row={invoice_no:no,party_id:partyId,quotation_id:clean(body.quotation_id,50)||null,rt_job_id:clean(body.rt_job_id,50)||null,invoice_date:body.invoice_date||new Date().toISOString().slice(0,10),due_date:body.due_date||null,place_of_supply:clean(body.place_of_supply,100)||null,gst_treatment:treatment,subtotal,discount_amount:discount,cgst_amount:cgst,sgst_amount:sgst,igst_amount:igst,tds_amount:tds,round_off:Number(body.round_off)||0,grand_total:total,amount_received:0,balance_due:total,status:"Draft",terms:clean(body.terms,2000)||null,notes:clean(body.notes,1000)||null,created_by:actor};
+      const {data:inv,error:invError}=await admin.from("erp_invoices").insert(row).select("*").single();if(invError)return json({success:false,error:"Unable to create invoice"},500);
+      const {error:itemError}=await admin.from("erp_invoice_items").insert(items.map(x=>({...x,invoice_id:inv.id})));if(itemError){await admin.from("erp_invoices").delete().eq("id",inv.id);return json({success:false,error:"Unable to save invoice items"},500);}
+      const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"invoice",entity_id:inv.id,action:"created",new_values:{...row,items},changed_by:actor});if(a)return json({success:false,error:"Invoice created, audit log failed"},500);
+      return json({success:true,invoice:inv},201);
+    }
+    if(body.action==="invoice_issue") {
+      const id=clean(body.invoice_id,50);if(!id)return json({success:false,error:"Invoice ID required"},400);
+      const {data:old,error:readError}=await admin.from("erp_invoices").select("*").eq("id",id).maybeSingle();if(readError||!old)return json({success:false,error:"Invoice not found"},404);
+      if(old.status!=="Draft")return json({success:false,error:"Only draft invoices can be issued"},409);
+      const {data:updated,error}=await admin.from("erp_invoices").update({status:"Issued",updated_at:new Date().toISOString()}).eq("id",id).eq("status","Draft").select("*").single();if(error)return json({success:false,error:"Unable to issue invoice"},409);
+      await admin.from("erp_accounts_audit_log").insert({entity_type:"invoice",entity_id:id,action:"issued",old_values:{status:"Draft"},new_values:{status:"Issued"},changed_by:actor});
+      return json({success:true,invoice:updated});
+    }
+    if(body.action==="receipt_create") {
+      const invoiceId=clean(body.invoice_id,50),amount=Number(body.amount),mode=clean(body.payment_mode,30);
+      if(!invoiceId||!Number.isFinite(amount)||amount<=0||!["Cash","Bank Transfer","UPI","Cheque","Other"].includes(mode))return json({success:false,error:"Valid invoice, amount and payment mode are required"},400);
+      const {data:inv,error:invError}=await admin.from("erp_invoices").select("*").eq("id",invoiceId).maybeSingle();if(invError||!inv)return json({success:false,error:"Invoice not found"},404);
+      if(inv.status==="Draft"||inv.status==="Cancelled")return json({success:false,error:"Receipt cannot be posted against draft/cancelled invoice"},409);
+      if(amount>Number(inv.balance_due)+0.01)return json({success:false,error:"Receipt exceeds outstanding invoice balance"},400);
+      const {data:no,error:noError}=await admin.rpc("next_pns_document_no",{doc_type:"RECEIPT"});if(noError||!no)return json({success:false,error:"Receipt number generator unavailable"},503);
+      const row={receipt_no:no,invoice_id:invoiceId,receipt_date:body.receipt_date||new Date().toISOString().slice(0,10),amount,payment_mode:mode,reference_no:clean(body.reference_no,100)||null,bank_name:clean(body.bank_name,100)||null,remarks:clean(body.remarks,500)||null,created_by:actor};
+      const {data:receipt,error}=await admin.from("erp_receipts").insert(row).select("*").single();if(error)return json({success:false,error:"Unable to post receipt"},500);
+      const received=Math.round((Number(inv.amount_received)+amount)*100)/100,bal=Math.max(0,Math.round((Number(inv.grand_total)-received)*100)/100),status=bal<=0.01?"Paid":"Partially Paid";
+      const {error:updateError}=await admin.from("erp_invoices").update({amount_received:received,balance_due:bal,status,updated_at:new Date().toISOString()}).eq("id",invoiceId);
+      if(updateError)return json({success:false,error:"Receipt saved but invoice balance update failed; reconcile before further posting"},500);
+      const {error:a}=await admin.from("erp_accounts_audit_log").insert({entity_type:"receipt",entity_id:receipt.id,action:"receipt_posted",new_values:row,changed_by:actor});
+      if(a)return json({success:false,error:"Receipt posted, audit log failed"},500);
+      return json({success:true,receipt,balance_due:bal,status});
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
