@@ -490,7 +490,7 @@ Deno.serve(async (req: Request) => {
     }
     if(body.action==="incentive_preview") {
       const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map((x:unknown)=>clean(x,30)).filter(Boolean))].sort():[];
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Enter date, film count and correct number of employees"},400);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Enter date, film count and correct number of employees"},400);
       const {data:rate,error:rateError}=await admin.from("pns_incentive_rates").select("*").lte("effective_from",date).order("effective_from",{ascending:false}).limit(1).maybeSingle();
       if(rateError||!rate)return json({success:false,error:"No incentive rate is configured for this date"},409);
       const {data:employees,error:empError}=await admin.from("employees").select("employee_id,employee_name,employment_status").in("employee_id",ids);
@@ -500,7 +500,7 @@ Deno.serve(async (req: Request) => {
     }
     if(body.action==="incentive_entry_create") {
       const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map((x:unknown)=>clean(x,30)).filter(Boolean))].sort():[],jobId=clean(body.rt_job_id,50)||null;
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Invalid incentive entry details"},400);
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Invalid incentive entry details"},400);
       const {data:rate,error:rateError}=await admin.from("pns_incentive_rates").select("*").lte("effective_from",date).order("effective_from",{ascending:false}).limit(1).maybeSingle();
       if(rateError||!rate)return json({success:false,error:"No incentive rate configured for exposure date"},409);
       const {data:employees,error:empError}=await admin.from("employees").select("employee_id,employee_name,employment_status").in("employee_id",ids);
@@ -518,8 +518,8 @@ Deno.serve(async (req: Request) => {
     if(body.action==="incentive_entry_list") {
       const from=clean(body.from_date,10),to=clean(body.to_date,10);
       let q=admin.from("pns_incentive_entries").select("*,rt_jobs(job_no,customer_name)").order("exposure_date",{ascending:false}).limit(1000);
-      if(/^\\d{4}-\\d{2}-\\d{2}$/.test(from))q=q.gte("exposure_date",from);
-      if(/^\\d{4}-\\d{2}-\\d{2}$/.test(to))q=q.lte("exposure_date",to);
+      if(/^\d{4}-\d{2}-\d{2}$/.test(from))q=q.gte("exposure_date",from);
+      if(/^\d{4}-\d{2}-\d{2}$/.test(to))q=q.lte("exposure_date",to);
       const {data,error}=await q;if(error)return json({success:false,error:"Unable to load incentive register"},500);
       return json({success:true,entries:data??[]});
     }
@@ -546,7 +546,7 @@ Deno.serve(async (req: Request) => {
     }
     if(body.action==="vehicle_fuel_create") {
       const id=clean(body.vehicle_id,50),date=clean(body.fuel_date,10),odo=Number(body.odometer_km),qty=Number(body.fuel_quantity),amount=Number(body.amount);
-      if(!id||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isFinite(odo)||odo<0||!Number.isFinite(qty)||qty<=0||!Number.isFinite(amount)||amount<0)return json({success:false,error:"Enter valid vehicle, date, odometer, fuel quantity and amount"},400);
+      if(!id||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(odo)||odo<0||!Number.isFinite(qty)||qty<=0||!Number.isFinite(amount)||amount<0)return json({success:false,error:"Enter valid vehicle, date, odometer, fuel quantity and amount"},400);
       const {data:v,error:ve}=await admin.from("pns_vehicles").select("id,odometer_km,status").eq("id",id).maybeSingle();
       if(ve||!v)return json({success:false,error:"Vehicle not found"},404);
       if(odo<Number(v.odometer_km))return json({success:false,error:"Odometer cannot be less than the last recorded reading"},409);
@@ -561,7 +561,7 @@ Deno.serve(async (req: Request) => {
     }
     if(body.action==="vehicle_service_create") {
       const id=clean(body.vehicle_id,50),date=clean(body.service_date,10),type=clean(body.service_type,40),amount=Number(body.amount||0),description=clean(body.description,1000);
-      if(!id||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!["Periodic Service","Repair","Tyre","Battery","Insurance","PUC","Fitness","Other"].includes(type)||!description||!Number.isFinite(amount)||amount<0)return json({success:false,error:"Enter valid vehicle, date, service type, description and amount"},400);
+      if(!id||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!["Periodic Service","Repair","Tyre","Battery","Insurance","PUC","Fitness","Other"].includes(type)||!description||!Number.isFinite(amount)||amount<0)return json({success:false,error:"Enter valid vehicle, date, service type, description and amount"},400);
       const {data:v,error:ve}=await admin.from("pns_vehicles").select("id").eq("id",id).maybeSingle();if(ve||!v)return json({success:false,error:"Vehicle not found"},404);
       const odo=body.odometer_km===""||body.odometer_km===null||body.odometer_km===undefined?null:Number(body.odometer_km);
       if(odo!==null&&(!Number.isFinite(odo)||odo<0))return json({success:false,error:"Invalid odometer reading"},400);
@@ -639,7 +639,7 @@ Deno.serve(async (req: Request) => {
     }
     if(body.action==="cash_bank_expense_report") {
       const from=clean(body.from_date,10),to=clean(body.to_date,10);
-      const validDate=(x:string)=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x);
+      const validDate=(x:string)=>/^\d{4}-\d{2}-\d{2}$/.test(x);
       const [general,fuel,service]=await Promise.all([
         admin.from("erp_expenses").select("id,expense_date,category,description,amount,payment_mode,reference_no,rt_job_id,rt_jobs(job_no,customer_name)").order("expense_date",{ascending:false}).limit(3000),
         admin.from("pns_vehicle_fuel_logs").select("id,fuel_date,amount,payment_mode,receipt_number,rt_job_id,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("fuel_date",{ascending:false}).limit(3000),
