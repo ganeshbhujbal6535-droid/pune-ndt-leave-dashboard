@@ -54,9 +54,14 @@ create table if not exists public.attendance_records (
   approved_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (employee_id, attendance_date, shift_id),
   check (check_out is null or check_in is null or check_out >= check_in)
 );
+
+-- PostgreSQL treats NULL values as distinct in ordinary unique constraints. This
+-- expression index also prevents duplicate employee/date rows when shift_id is NULL.
+create unique index if not exists attendance_records_employee_date_shift_uidx
+  on public.attendance_records(employee_id, attendance_date,
+    coalesce(shift_id, '00000000-0000-0000-0000-000000000000'::uuid));
 
 create index if not exists attendance_records_date_idx
   on public.attendance_records(attendance_date);
