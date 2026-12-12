@@ -5,9 +5,9 @@ The isolated ERP database and `erp-admin` Edge Function are provisioned in the D
 ## Current state
 - Project ref: `bnrrjjjfbapmnafzkqgc`
 - Project URL: `https://bnrrjjjfbapmnafzkqgc.supabase.co`
-- Edge Function: `erp-admin`, ACTIVE, `verify_jwt=true`
+- Edge Function: `erp-admin`, ACTIVE, version 1, `verify_jwt=true`
 - The function fails closed until `ERP_OWNER_USER_ID` is configured.
-- The new project's Auth user list was verified empty at setup time.
+- The new project's Auth user list was verified empty at setup time.\n- React employee, attendance, incentive and payroll employee lookups now call `erp-admin`.\n- Vercel Preview environment variables for branch `erp-v2-foundation` now point to this isolated project; Production environment variables were not changed.
 - Production Leave System is separate and unchanged.
 
 ## One-time owner setup in Supabase Dashboard
@@ -43,5 +43,5 @@ All actions require a valid Supabase Auth user whose ID exactly matches `ERP_OWN
 ## Important
 - Do not copy production employee/leave records until the owner explicitly approves the data mapping and migration.
 - Do not disable RLS or expose privileged keys to the browser.
-- The React modules must be switched from the old `leave-admin` function to `erp-admin` before using this new project for HR/attendance.
+- The React employee/attendance/incentive/payroll employee lookups have been switched to `erp-admin`; the UI still needs end-to-end testing after the owner Auth user and secret are configured.
 - Verify the build and preview deployment before calling the ERP usable.
