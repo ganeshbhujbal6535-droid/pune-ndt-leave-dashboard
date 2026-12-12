@@ -30,7 +30,7 @@ jobs:
           python3 - <<'PY'
           import re
           html=open("web/index.html",encoding="utf-8").read()
-          scripts=re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>",html,re.I|re.S)
+          scripts=re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>",html,re.I|re.S)
           if not scripts: raise SystemExit("No inline scripts found")
           for i,script in enumerate(scripts):
               open(f"/tmp/pns-inline-{i}.js","w",encoding="utf-8").write(script)
