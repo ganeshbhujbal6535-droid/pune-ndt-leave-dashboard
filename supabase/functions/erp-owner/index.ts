@@ -88,6 +88,79 @@ Deno.serve(async (req: Request) => {
       await admin.from("employee_audit_log").insert({employee_id:id,action:"status_changed",old_values:old,new_values:{employment_status:status},changed_by:actor});
       return json({success:true,employee:data});
     }
+    if(body.action==="payroll_run_list") {
+      const {data,error}=await admin.from("payroll_runs").select("id,payroll_year,payroll_month,period_start,period_end,status,created_at,approved_at,locked_at").order("payroll_year",{ascending:false}).order("payroll_month",{ascending:false});
+      if(error) return json({success:false,error:"Unable to load payroll runs"},500);
+      return json({success:true,runs:data??[]});
+    }
+    if(body.action==="payroll_items_list") {
+      const runId=clean(body.payroll_run_id,50);
+      if(!runId) return json({success:false,error:"Payroll run ID required"},400);
+      const {data,error}=await admin.from("payroll_items").select("id,payroll_run_id,employee_id,employee_name_snapshot,designation_snapshot,salary_snapshot,allowances,incentive,extra_payment,reimbursement,advance_recovery,other_deduction,pt_deduction,gross_pay,total_deductions,net_pay,remarks").eq("payroll_run_id",runId).order("employee_id");
+      if(error) return json({success:false,error:"Unable to load payroll items"},500);
+      return json({success:true,items:data??[]});
+    }
+    if(body.action==="payroll_draft_create") {
+      const year=Number(body.payroll_year), month=Number(body.payroll_month);
+      if(!Number.isInteger(year)||year<2000||year>2100||!Number.isInteger(month)||month<1||month>12) return json({success:false,error:"Valid payroll year and month are required"},400);
+      const {data:employees,error:empError}=await admin.from("employees").select("employee_id,employee_name,designation,salary").eq("employment_status","Active").order("employee_id");
+      if(empError) return json({success:false,error:"Unable to load active employees. Apply Employee Master migration first."},500);
+      const missing=(employees??[]).filter(e=>e.salary===null || e.salary===undefined).map(e=>({employee_id:e.employee_id,employee_name:e.employee_name}));
+      if(missing.length) return json({success:false,error:"Set monthly salary for all active employees before creating payroll.",employees_missing_salary:missing},409);
+      const periodStart=`${year}-${String(month).padStart(2,"0")}-01`;
+      const lastDay=new Date(Date.UTC(year,month,0)).getUTCDate();
+      const periodEnd=`${year}-${String(month).padStart(2,"0")}-${lastDay}`;
+      const {data:run,error:runError}=await admin.from("payroll_runs").insert({payroll_year:year,payroll_month:month,period_start:periodStart,period_end:periodEnd,status:"draft",created_by:actor}).select("*").single();
+      if(runError) return json({success:false,error:runError.code==="23505"?"Payroll draft already exists for this month":"Unable to create payroll draft"},runError.code==="23505"?409:500);
+      const items=(employees??[]).map(e=>{const salary=Number(e.salary);return {payroll_run_id:run.id,employee_id:e.employee_id,employee_name_snapshot:e.employee_name,designation_snapshot:e.designation,salary_snapshot:salary,gross_pay:salary,total_deductions:0,net_pay:salary};});
+      const {error:itemError}=await admin.from("payroll_items").insert(items);
+      if(itemError) { await admin.from("payroll_runs").delete().eq("id",run.id); return json({success:false,error:"Unable to create payroll employee rows"},500); }
+      await admin.from("payroll_audit_log").insert({payroll_run_id:run.id,action:"draft_created",new_values:{payroll_year:year,payroll_month:month,employee_count:items.length},changed_by:actor});
+      return json({success:true,run,employee_count:items.length},201);
+    }
+    if(body.action==="payroll_item_update") {
+      const itemId=clean(body.payroll_item_id,50);
+      if(!itemId) return json({success:false,error:"Payroll item ID required"},400);
+      const allowed=["allowances","incentive","extra_payment","reimbursement","advance_recovery","other_deduction","pt_deduction","remarks"];
+      const patch:Record<string,unknown>={};
+      for(const k of allowed) if(Object.prototype.hasOwnProperty.call(body,k)) patch[k]=body[k];
+      if(!Object.keys(patch).length) return json({success:false,error:"No payroll fields supplied"},400);
+      for(const k of allowed.filter(k=>k!=="remarks")) if(k in patch && (!Number.isFinite(Number(patch[k]))||Number(patch[k])<0||Number(patch[k])>100000000)) return json({success:false,error:"Payroll amounts must be non-negative valid numbers"},400);
+      if("remarks" in patch) patch.remarks=clean(patch.remarks,500)||null;
+      const {data:old,error:readError}=await admin.from("payroll_items").select("*").eq("id",itemId).maybeSingle();
+      if(readError||!old) return json({success:false,error:"Payroll item not found"},404);
+      const {data:run,error:runError}=await admin.from("payroll_runs").select("status").eq("id",old.payroll_run_id).single();
+      if(runError||run.status!=="draft") return json({success:false,error:"Only draft payroll can be edited"},409);
+      const v={...old,...patch};
+      const gross=Number(v.salary_snapshot)+Number(v.allowances)+Number(v.incentive)+Number(v.extra_payment)+Number(v.reimbursement);
+      const deductions=Number(v.advance_recovery)+Number(v.other_deduction)+Number(v.pt_deduction);
+      if(deductions>gross) return json({success:false,error:"Total deductions cannot exceed gross pay"},400);
+      patch.gross_pay=gross; patch.total_deductions=deductions; patch.net_pay=gross-deductions; patch.updated_at=new Date().toISOString();
+      const {data,error}=await admin.from("payroll_items").update(patch).eq("id",itemId).select("*").single();
+      if(error) return json({success:false,error:"Unable to update payroll item"},500);
+      await admin.from("payroll_audit_log").insert({payroll_run_id:old.payroll_run_id,payroll_item_id:itemId,action:"item_updated",old_values:old,new_values:patch,changed_by:actor});
+      return json({success:true,item:data});
+    }
+    if(body.action==="payroll_run_approve" || body.action==="payroll_run_lock") {
+      const runId=clean(body.payroll_run_id,50);
+      if(!runId) return json({success:false,error:"Payroll run ID required"},400);
+      const {data:run,error:runError}=await admin.from("payroll_runs").select("*").eq("id",runId).maybeSingle();
+      if(runError||!run) return json({success:false,error:"Payroll run not found"},404);
+      if(body.action==="payroll_run_approve") {
+        if(run.status!=="draft") return json({success:false,error:"Only draft payroll can be approved"},409);
+        const {data:items,error}=await admin.from("payroll_items").select("id,net_pay").eq("payroll_run_id",runId);
+        if(error||!items?.length) return json({success:false,error:"Payroll has no employee rows"},409);
+        const {data:updated,error:updateError}=await admin.from("payroll_runs").update({status:"approved",approved_by:actor,approved_at:new Date().toISOString()}).eq("id",runId).eq("status","draft").select("*").single();
+        if(updateError) return json({success:false,error:"Payroll approval failed"},409);
+        await admin.from("payroll_audit_log").insert({payroll_run_id:runId,action:"run_approved",old_values:{status:"draft"},new_values:{status:"approved",employee_count:items.length},changed_by:actor});
+        return json({success:true,run:updated});
+      }
+      if(run.status!=="approved") return json({success:false,error:"Only approved payroll can be locked"},409);
+      const {data:locked,error:lockError}=await admin.from("payroll_runs").update({status:"locked",locked_at:new Date().toISOString()}).eq("id",runId).eq("status","approved").select("*").single();
+      if(lockError) return json({success:false,error:"Payroll lock failed"},409);
+      await admin.from("payroll_audit_log").insert({payroll_run_id:runId,action:"run_locked",old_values:{status:"approved"},new_values:{status:"locked"},changed_by:actor});
+      return json({success:true,run:locked});
+    }
     if(body.action==="pending_leave_list") {
       const {data,error}=await admin.from("leave_requests").select("id,request_id,employee_name,employee_phone,leave_type,from_date,to_date,reason,status,created_at").eq("status","pending").order("created_at",{ascending:false});
       if(error) return json({success:false,error:"Unable to load pending leave"},500);
