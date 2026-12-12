@@ -5,7 +5,7 @@ The isolated ERP database and `erp-admin` Edge Function are provisioned in the D
 ## Current state
 - Project ref: `bnrrjjjfbapmnafzkqgc`
 - Project URL: `https://bnrrjjjfbapmnafzkqgc.supabase.co`
-- Edge Function: `erp-admin`, ACTIVE, version 1, `verify_jwt=true`
+- Edge Function: `erp-admin`, ACTIVE, version 1, `verify_jwt=true`\n- GitHub Actions build: successful on commit `d51c172cd74dcba21243f3a75c5e11da30c98f3c`.\n- Vercel Preview deployment is currently blocked by the account's daily deployment API quota (HTTP 402; retry after 24 hours).
 - The function fails closed until `ERP_OWNER_USER_ID` is configured.
 - The new project's Auth user list was verified empty at setup time.\n- React employee, attendance, incentive and payroll employee lookups now call `erp-admin`.\n- Vercel Preview environment variables for branch `erp-v2-foundation` now point to this isolated project; Production environment variables were not changed.
 - Production Leave System is separate and unchanged.
@@ -43,5 +43,5 @@ All actions require a valid Supabase Auth user whose ID exactly matches `ERP_OWN
 ## Important
 - Do not copy production employee/leave records until the owner explicitly approves the data mapping and migration.
 - Do not disable RLS or expose privileged keys to the browser.
-- The React employee/attendance/incentive/payroll employee lookups have been switched to `erp-admin`; the UI still needs end-to-end testing after the owner Auth user and secret are configured.
+- The React employee/attendance/incentive/payroll employee lookups have been switched to `erp-admin`; the UI still needs end-to-end testing after the owner Auth user and secret are configured.\n- Preview environment variables have been updated on `pune-ndt-erp-preview` for the `erp-v2-foundation` branch only. No Production Vercel variables were changed.
 - Verify the build and preview deployment before calling the ERP usable.
