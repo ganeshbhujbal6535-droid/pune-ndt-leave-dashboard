@@ -317,7 +317,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "payroll_payment_list") {
       const month = requiredText(body.month, "Payroll month", 7);
-      if (!/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Payroll month must be YYYY-MM.");
+      if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Payroll month must be YYYY-MM.");
       const { data: period, error: periodError } = await admin.from("payroll_periods")
         .select("id,period_name,status").eq("period_name",month).maybeSingle();
       if (periodError) throw periodError;
