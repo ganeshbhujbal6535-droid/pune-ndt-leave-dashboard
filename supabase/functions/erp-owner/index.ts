@@ -308,6 +308,14 @@ Deno.serve(async (req: Request) => {
       if(error)return json({success:false,error:"Unable to load invoices"},500);
       return json({success:true,invoices:data??[]});
     }
+    if(body.action==="invoice_items_list") {
+      const id=clean(body.invoice_id,50);if(!id)return json({success:false,error:"Invoice ID required"},400);
+      const {data:invoice,error:invoiceError}=await admin.from("erp_invoices").select("id,invoice_no,invoice_date,due_date,place_of_supply,gst_treatment,subtotal,discount_amount,cgst_amount,sgst_amount,igst_amount,tds_amount,round_off,grand_total,amount_received,balance_due,status,terms,notes,erp_parties(*)").eq("id",id).maybeSingle();
+      if(invoiceError||!invoice)return json({success:false,error:"Invoice not found"},404);
+      const {data:items,error}=await admin.from("erp_invoice_items").select("*").eq("invoice_id",id).order("id");
+      if(error)return json({success:false,error:"Unable to load invoice items"},500);
+      return json({success:true,invoice,items:items??[]});
+    }
     if(body.action==="invoice_create") {
       const partyId=clean(body.party_id,50),lines=Array.isArray(body.items)?body.items:[];
       if(!partyId||!lines.length||lines.length>100)return json({success:false,error:"Select a customer and add invoice items"},400);
