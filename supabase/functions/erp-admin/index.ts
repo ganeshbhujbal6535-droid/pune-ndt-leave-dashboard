@@ -847,6 +847,67 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, equipment: data }, 201);
     }
 
+
+    if (action === "management_dashboard") {
+      const month = requiredText(body.month, "Report month", 7);
+      if (!/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Report month must be YYYY-MM.");
+      const [year, monthNo] = month.split("-").map(Number);
+      const from = `${month}-01`;
+      const to = new Date(Date.UTC(year, monthNo, 0)).toISOString().slice(0,10);
+      const [
+        employeesRes, attendanceRes, leaveRes, periodRes, incentivesRes,
+        jobsRes, reportsRes, invoicesRes, balancesRes
+      ] = await Promise.all([
+        admin.from("employees").select("id,employee_code,full_name,is_active,fixed_monthly_salary").order("employee_code"),
+        admin.from("attendance_records").select("attendance_status,worked_minutes,approved_overtime_minutes,employees(employee_code,full_name)").gte("attendance_date",from).lte("attendance_date",to),
+        admin.from("leave_requests").select("id,request_number,leave_type,start_date,end_date,total_days,status,employees(employee_code,full_name)").lte("start_date",to).gte("end_date",from),
+        admin.from("payroll_periods").select("id,period_name,status").eq("period_name",month).maybeSingle(),
+        admin.from("incentive_entries").select("incentive_amount,approval_status,film_quantity,eligible_film_quantity").gte("incentive_date",from).lte("incentive_date",to),
+        admin.from("rt_jobs").select("id,job_number,project_name,status,priority,planned_date").gte("planned_date",from).lte("planned_date",to),
+        admin.from("rt_reports").select("id,report_number,overall_result,report_date").gte("report_date",from).lte("report_date",to),
+        admin.from("invoice_documents").select("id,document_type,document_number,total_amount,balance_amount,status").gte("document_date",from).lte("document_date",to),
+        admin.from("leave_balances").select("leave_type,opening_days,credited_days,used_days,adjusted_days,employees(employee_code,full_name)")
+      ]);
+      for (const result of [employeesRes,attendanceRes,leaveRes,periodRes,incentivesRes,jobsRes,reportsRes,invoicesRes,balancesRes]) {
+        if (result.error) throw result.error;
+      }
+      const employees = employeesRes.data ?? [];
+      const attendance = attendanceRes.data ?? [];
+      const leaveRequests = leaveRes.data ?? [];
+      const payrollPeriod = periodRes.data;
+      let payrollEntries:any[] = [], payments:any[] = [];
+      if (payrollPeriod) {
+        const {data,error}=await admin.from("payroll_entries")
+          .select("id,net_amount,gross_amount,payment_status,paid_days,overtime_hours,incentive_amount,employees(employee_code,full_name)")
+          .eq("payroll_period_id",payrollPeriod.id);
+        if(error) throw error;
+        payrollEntries=data??[];
+        if(payrollEntries.length){
+          const {data:tx,error:txError}=await admin.from("payroll_payment_transactions")
+            .select("payroll_entry_id,amount").in("payroll_entry_id",payrollEntries.map(x=>x.id));
+          if(txError) throw txError;
+          payments=tx??[];
+        }
+      }
+      const paidByEntry=new Map<string,number>();
+      for(const p of payments) paidByEntry.set(p.payroll_entry_id,(paidByEntry.get(p.payroll_entry_id)||0)+Number(p.amount||0));
+      const attendanceSummary:Record<string,number>={};
+      for(const a of attendance) attendanceSummary[a.attendance_status]=(attendanceSummary[a.attendance_status]||0)+1;
+      const payroll = payrollEntries.map(e=>({...e,paid_amount:paidByEntry.get(e.id)||0,outstanding_amount:Math.max(0,Number(e.net_amount)-(paidByEntry.get(e.id)||0))}));
+      const sum=(rows:any[],key:string)=>rows.reduce((n,x)=>n+Number(x[key]||0),0);
+      const invoiceRows=invoicesRes.data??[];
+      return json({success:true,month,range:{from,to},
+        employees:{active:employees.filter(x=>x.is_active).length,inactive:employees.filter(x=>!x.is_active).length,total:employees.length},
+        attendance:{records:attendance.length,summary:attendanceSummary,approved_overtime_hours:sum(attendance,"approved_overtime_minutes")/60},
+        leave:{requests:leaveRequests.length,pending:leaveRequests.filter(x=>x.status==="Pending").length,approved:leaveRequests.filter(x=>x.status==="Approved").length,days:sum(leaveRequests.filter(x=>x.status==="Approved"),"total_days"),items:leaveRequests},
+        leave_balances:balancesRes.data??[],
+        payroll:{period:payrollPeriod,employees:payroll.length,gross:sum(payroll,"gross_amount"),net:sum(payroll,"net_amount"),paid:sum(payroll,"paid_amount"),outstanding:sum(payroll,"outstanding_amount"),entries:payroll},
+        incentives:{entries:(incentivesRes.data??[]).length,approved_amount:sum((incentivesRes.data??[]).filter(x=>x.approval_status==="Approved"),"incentive_amount"),films:sum(incentivesRes.data??[],"film_quantity"),eligible_films:sum(incentivesRes.data??[],"eligible_film_quantity")},
+        operations:{jobs:(jobsRes.data??[]).length,completed_jobs:(jobsRes.data??[]).filter(x=>x.status==="Completed").length,rt_reports:(reportsRes.data??[]).length,accepted_reports:(reportsRes.data??[]).filter(x=>x.overall_result==="Accepted").length,jobs_list:jobsRes.data??[],reports_list:reportsRes.data??[]},
+        invoices:{count:invoiceRows.length,total:sum(invoiceRows,"total_amount"),outstanding:sum(invoiceRows,"balance_amount"),items:invoiceRows}
+      });
+    }
+
     return json({ success: false, error: "Unsupported action." }, 400);
   } catch (error) {
     console.error("ERP admin request failed:", error);
