@@ -1,0 +1,38 @@
+import { useEffect, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+import { Activity, BadgeIndianRupee, BriefcaseBusiness, CalendarDays, ClipboardCheck, ClipboardList, Factory, FileText, Gauge, LayoutDashboard, LogOut, Menu, Package, Search, Settings, ShieldCheck, Users, Wallet, X } from "lucide-react";
+
+const items=[
+["dashboard","Dashboard","Overview",LayoutDashboard,"Active"],
+["hr","HR & Employees","People",Users,"In development"],
+["attendance","Attendance & Shifts","People",CalendarDays,"Planned"],
+["leave","Leave Management","People",ClipboardCheck,"Existing module"],
+["incentives","Incentives","People",BadgeIndianRupee,"Planned"],
+["payroll","Payroll & Payslips","Finance",Wallet,"Planned"],
+["finance","Accounts & Invoices","Finance",BadgeIndianRupee,"Planned"],
+["customers","Customers & Sites","Operations",BriefcaseBusiness,"Planned"],
+["rtjobs","RT Job Management","Operations",Factory,"Planned"],
+["reports","RT Reports & QC","Operations",FileText,"Planned"],
+["inventory","Inventory & Equipment","Operations",Package,"Planned"],
+["settings","Settings & Access","Administration",Settings,"Planned"]
+];
+const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const supabase=url&&key?createClient(url,key):null;
+
+function Stat({title,value,sub,Icon}){return <article className="stat"><div className="stat-head">{title}<span><Icon size={18}/></span></div><b>{value}</b><small>{sub}</small></article>}
+
+export default function App(){
+ const [active,setActive]=useState("dashboard"),[session,setSession]=useState(null),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[search,setSearch]=useState(""),[menu,setMenu]=useState(false);
+ useEffect(()=>{if(!supabase)return;let alive=true;supabase.auth.getSession().then(({data})=>{if(alive)setSession(data.session)});const {data}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>{alive=false;data.subscription.unsubscribe()}},[]);
+ const current=items.find(x=>x[0]===active)||items[0], groups=["Overview","People","Operations","Finance","Administration"];
+ async function signIn(e){e.preventDefault();if(!supabase){setMessage("Supabase configuration missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.");return}setBusy(true);setMessage("");const {error}=await supabase.auth.signInWithPassword({email,password});setBusy(false);if(error)setMessage(error.message)}
+ async function signOut(){if(supabase)await supabase.auth.signOut();setSession(null)}
+ if(!session)return <main className="login"><section className="login-card"><div className="logo"><Factory/></div><p className="eyebrow">PUNE NDT SERVICES</p><h1>Management System</h1><p className="muted">Secure owner access to business operations.</p><form onSubmit={signIn}><label>Owner email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="Email address"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required placeholder="Password"/></label><button disabled={busy}>{busy?"Signing in...":"Sign in"}</button></form>{message&&<p className="error">{message}</p>}<small className="secure"><ShieldCheck size={14}/> Owner login · Secure connection</small></section></main>;
+ return <div className="shell">
+ {menu&&<button className="scrim" onClick={()=>setMenu(false)} aria-label="Close navigation"/>}
+ <aside className={menu?"sidebar open":"sidebar"}><div className="brand"><div className="logo"><Factory/></div><div><b>PUNE NDT</b><small>SERVICES · ERP</small></div><button className="close" onClick={()=>setMenu(false)}><X/></button></div><div className="workspace"><i/> Company Workspace</div><nav>{groups.map(g=><section key={g}><p>{g}</p>{items.filter(x=>x[2]===g&&x[1].toLowerCase().includes(search.toLowerCase())).map(x=>{const Icon=x[3];return <button key={x[0]} className={active===x[0]?"nav active":"nav"} onClick={()=>{setActive(x[0]);setMenu(false)}}><Icon size={17}/>{x[1]}{x[0]==="leave"&&<i className="dot"/>}</button>})}</section>)}</nav><div className="side-foot"><ShieldCheck size={16}/> Owner workspace<button className="nav" onClick={signOut}><LogOut size={17}/> Sign out</button></div></aside>
+ <main className="main"><header><button className="hamb" onClick={()=>setMenu(true)}><Menu/></button><div className="breadcrumb">Pune NDT Services <span>/</span> {current[1]}</div><div className="search"><Search size={16}/><input placeholder="Filter modules" value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="avatar">GB</div></header>
+ <div className="content"><div className="page-head"><div><p className="eyebrow">COMPANY OVERVIEW</p><h1>{current[1]}</h1><p className="muted">{active==="dashboard"?"Your business operations at a glance.":"Module workspace and implementation status."}</p></div><span className={current[4]==="Active"||current[4]==="Existing module"?"pill ready":"pill"}>{current[4]}</span></div>
+ {active==="dashboard"?<><section className="hero"><p>WELCOME TO YOUR WORKSPACE</p><h2>One system. Every operation.</h2><span>Manage people, projects, radiography work and business finance from one place.</span><div className="hero-icon"><Gauge size={48}/></div></section><section className="stats"><Stat title="Employees" value="15" sub="Current employee master" Icon={Users}/><Stat title="Leave requests" value="—" sub="Live connection in next step" Icon={ClipboardCheck}/><Stat title="RT jobs" value="—" sub="Operations module planned" Icon={Factory}/><Stat title="Pending invoices" value="—" sub="Accounts module planned" Icon={FileText}/></section><section className="columns"><article className="panel"><h3>ERP Modules</h3><p className="muted">Implementation status</p>{items.slice(1,9).map(x=>{const Icon=x[3];return <button className="module" key={x[0]} onClick={()=>setActive(x[0])}><span><Icon size={17}/></span><b>{x[1]}<small>{x[2]}</small></b><em className={x[4]==="Existing module"?"done":""}>{x[4]}</em></button>})}</article><article className="panel"><h3>Development priorities</h3><p className="muted">Recommended implementation order</p><ol className="priorities"><li><b>HR & Employee Master</b><small>Employee records, roles and documents</small></li><li><b>Attendance & Leave</b><small>Shifts, overtime and leave balance</small></li><li><b>Incentives & Payroll</b><small>Rules, salary and payslips</small></li><li><b>RT Operations & Reports</b><small>Jobs, film tracking, QC and reporting</small></li></ol></article></section></>:<section className="panel placeholder"><div className="placeholder-icon"><ClipboardList/></div><h2>{current[1]}</h2><p>This module is included in the ERP build plan. Its screens, database tables, permissions and workflows will be implemented and tested in the development branch before production release.</p><div><span>Module status</span><b>{current[4]}</b></div><div><span>Environment</span><b>Development branch only</b></div></section>}
+ <footer>© {new Date().getFullYear()} Pune NDT Services <span>ERP V2 · Development build</span></footer></div></main></div>
+}
