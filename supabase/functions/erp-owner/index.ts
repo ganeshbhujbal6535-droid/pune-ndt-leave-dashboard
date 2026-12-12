@@ -499,7 +499,7 @@ Deno.serve(async (req: Request) => {
       return json({success:true,exposure_date:date,operation_mode:mode,film_count:films,rate,employees:employees.map(x=>({employee_id:x.employee_id,employee_name:x.employee_name,amount:Math.round(perEmployee*100)/100})),amount_per_employee:Math.round(perEmployee*100)/100,total_incentive:Math.round(perEmployee*ids.length*100)/100,free_films:mode==="Team"?rate.team_free_films:0});
     }
     if(body.action==="incentive_entry_create") {
-      const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map(x=>clean(x,30)).filter(Boolean))].sort():[],jobId=clean(body.rt_job_id,50)||null;
+      const date=clean(body.exposure_date,10),mode=clean(body.operation_mode,10),films=Number(body.film_count),ids=Array.isArray(body.employee_ids)?[...new Set(body.employee_ids.map((x:unknown)=>clean(x,30)).filter(Boolean))].sort():[],jobId=clean(body.rt_job_id,50)||null;
       if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)||!Number.isInteger(films)||films<0||!["Team","Single"].includes(mode)||ids.length!==(mode==="Team"?2:1))return json({success:false,error:"Invalid incentive entry details"},400);
       const {data:rate,error:rateError}=await admin.from("pns_incentive_rates").select("*").lte("effective_from",date).order("effective_from",{ascending:false}).limit(1).maybeSingle();
       if(rateError||!rate)return json({success:false,error:"No incentive rate configured for exposure date"},409);
