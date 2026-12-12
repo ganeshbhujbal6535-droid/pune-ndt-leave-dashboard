@@ -29,7 +29,9 @@ upload_drive_file() {
   id="$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')"
   echo "Uploaded encrypted backup: $name (Drive file id $id)"
 }
+sha256sum "$TMP/${BASE}.dump.gpg" > "$TMP/${BASE}.dump.gpg.sha256"
 upload_drive_file "$TMP/${BASE}.dump.gpg" "${BASE}.dump.gpg"
+upload_drive_file "$TMP/${BASE}.dump.gpg.sha256" "${BASE}.dump.gpg.sha256"
 if [[ "$(date -u +%d)" == "01" ]]; then
   cp "$TMP/${BASE}.dump.gpg" "$TMP/pns-supabase-monthly-${MONTH}.dump.gpg"
   upload_drive_file "$TMP/pns-supabase-monthly-${MONTH}.dump.gpg" "pns-supabase-monthly-${MONTH}.dump.gpg"
@@ -43,7 +45,7 @@ headers={"Authorization":"Bearer "+token}
 cutoffs={"daily":datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=30),
          "monthly":datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=365)}
 q="'"+folder+"' in parents and trashed=false"
-url="https://www.googleapis.com/drive/v3/files?"+urllib.parse.urlencode({"q":q,"fields":"files(id,name,createdTime)","pageSize":1000})
+url="https://www.googleapis.com/drive/v3/files?"+urllib.parse.urlencode({"q":q,"fields":"nextPageToken,files(id,name,createdTime)","pageSize":1000})
 while url:
  req=urllib.request.Request(url,headers=headers)
  with urllib.request.urlopen(req) as r: data=json.load(r)
