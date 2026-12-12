@@ -618,7 +618,7 @@ function RTJobCostingWorkspace({client}){
  </div>;
 }
 
-function App(){
+export default function App(){
  const [active,setActive]=useState("dashboard"),[session,setSession]=useState(null),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[search,setSearch]=useState(""),[menu,setMenu]=useState(false);
  useEffect(()=>{if(!supabase)return;let alive=true;supabase.auth.getSession().then(({data})=>{if(alive)setSession(data.session)});const {data}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>{alive=false;data.subscription.unsubscribe()}},[]);
  const current=items.find(x=>x[0]===active)||items[0], groups=["Overview","People","Operations","Finance","Administration"];
