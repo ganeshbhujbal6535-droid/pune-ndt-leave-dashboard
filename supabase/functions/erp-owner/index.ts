@@ -646,7 +646,10 @@ Deno.serve(async (req: Request) => {
         admin.from("pns_vehicle_service_logs").select("id,service_date,service_type,description,amount,payment_mode,invoice_reference,rt_job_id,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("service_date",{ascending:false}).limit(3000)
       ]);
       if(general.error||fuel.error||service.error)return json({success:false,error:"Unable to load cash/bank expenses. Apply migrations 011 and 012."},500);
-      const generalRows:any[]=(general.data??[]) as any[];\n      const fuelRows:any[]=(fuel.data??[]) as any[];\n      const serviceRows:any[]=(service.data??[]) as any[];\n      const rows=[
+      const generalRows:any[]=(general.data??[]) as any[];
+      const fuelRows:any[]=(fuel.data??[]) as any[];
+      const serviceRows:any[]=(service.data??[]) as any[];
+      const rows=[
         ...generalRows.map((x:any)=>({date:x.expense_date,source:"General Expense",category:x.category,description:x.description,amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.reference_no||"",job:x.rt_jobs?.job_no||"",vehicle:""})),
         ...fuelRows.map((x:any)=>({date:x.fuel_date,source:"Vehicle Fuel",category:"Fuel",description:x.pns_vehicles?.vehicle_number||"Vehicle fuel",amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.receipt_number||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""})),
         ...serviceRows.map((x:any)=>({date:x.service_date,source:"Vehicle Maintenance",category:x.service_type,description:x.description,amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.invoice_reference||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""}))
