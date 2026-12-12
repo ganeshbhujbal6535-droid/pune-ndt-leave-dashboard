@@ -69,6 +69,6 @@ async function refreshOwnerData(){const status=document.getElementById("authStat
 async function ownerLogout(){await sb.auth.signOut();document.getElementById("ownerLogin").hidden=false;document.getElementById("ownerSession").hidden=true;document.getElementById("liveData").hidden=true;}
 </script>
 <script>
-document.querySelectorAll(".navbtn").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".navbtn").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".module").forEach(x=>x.classList.toggle("active",x.id===b.dataset.id));}));
+document.querySelectorAll(".navbtn").forEach(b=>b.addEventListener("click",()=>{document.querySelectorAll(".navbtn").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".module").forEach(x=>x.classList.toggle("active",x.id===b.dataset.id));if(b.dataset.id==="jobs"&&document.getElementById("rtJobRows"))loadRtJobs();if(b.dataset.id==="payroll"&&document.getElementById("payrollRuns"))loadPayrollRuns();}));
 if("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script></body></html>
