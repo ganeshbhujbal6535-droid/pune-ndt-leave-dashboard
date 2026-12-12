@@ -637,6 +637,24 @@ Deno.serve(async (req: Request) => {
       for(const x of [...(fuel.data??[]),...(services.data??[])])cashBank[x.payment_mode||"Unspecified"]+=Number(x.amount||0);
       return json({success:true,alerts,kmpl,job_costs:jobCostRows,cash_bank_vehicle_expenses:cashBank,vehicles:vehicles.data??[],fuel:fuel.data??[],services:services.data??[],general_expenses:expenses.data??[]});
     }
+    if(body.action==="cash_bank_expense_report") {
+      const from=clean(body.from_date,10),to=clean(body.to_date,10);
+      const validDate=x=>/^\\d{4}-\\d{2}-\\d{2}$/.test(x);
+      const [general,fuel,service]=await Promise.all([
+        admin.from("erp_expenses").select("id,expense_date,category,description,amount,payment_mode,reference_no,rt_job_id,rt_jobs(job_no,customer_name)").order("expense_date",{ascending:false}).limit(3000),
+        admin.from("pns_vehicle_fuel_logs").select("id,fuel_date,amount,payment_mode,receipt_number,rt_job_id,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("fuel_date",{ascending:false}).limit(3000),
+        admin.from("pns_vehicle_service_logs").select("id,service_date,service_type,description,amount,payment_mode,invoice_reference,rt_job_id,pns_vehicles(vehicle_number),rt_jobs(job_no,customer_name)").order("service_date",{ascending:false}).limit(3000)
+      ]);
+      if(general.error||fuel.error||service.error)return json({success:false,error:"Unable to load cash/bank expenses. Apply migrations 011 and 012."},500);
+      const rows=[
+        ...(general.data??[]).map(x=>({date:x.expense_date,source:"General Expense",category:x.category,description:x.description,amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.reference_no||"",job:x.rt_jobs?.job_no||"",vehicle:""})),
+        ...(fuel.data??[]).map(x=>({date:x.fuel_date,source:"Vehicle Fuel",category:"Fuel",description:x.pns_vehicles?.vehicle_number||"Vehicle fuel",amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.receipt_number||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""})),
+        ...(service.data??[]).map(x=>({date:x.service_date,source:"Vehicle Maintenance",category:x.service_type,description:x.description,amount:Number(x.amount),payment_mode:x.payment_mode||"Unspecified",reference:x.invoice_reference||"",job:x.rt_jobs?.job_no||"",vehicle:x.pns_vehicles?.vehicle_number||""}))
+      ].filter(x=>(!validDate(from)||x.date>=from)&&(!validDate(to)||x.date<=to)).sort((a,b)=>b.date.localeCompare(a.date));
+      const totals={Cash:0,"Bank Transfer":0,UPI:0,Cheque:0,Other:0,Unspecified:0};
+      for(const x of rows)totals[x.payment_mode]=(totals[x.payment_mode]||0)+x.amount;
+      return json({success:true,rows,totals,total:rows.reduce((a,x)=>a+x.amount,0),from_date:validDate(from)?from:null,to_date:validDate(to)?to:null});
+    }
     if(body.action==="dashboard_summary") {
       const today=new Date().toISOString().slice(0,10),monthStart=today.slice(0,7)+"-01";
       const [{data:jobs},{data:films},{data:invoices},{data:expenses},{data:stock},{data:leave},{data:employees}]=await Promise.all([
