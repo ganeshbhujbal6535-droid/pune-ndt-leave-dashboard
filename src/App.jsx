@@ -167,21 +167,21 @@ function PayrollWorkspace({client}){
     {input("Other Deductions (₹)",deduction,setDeduction)}
    </div>
    {loading&&<p>कर्मचारी यादी लोड होत आहे...</p>}
-   {preview&&<div style={{marginTop:16}}><p className="muted">Attendance नोंदी: {preview.attendance_records} | Paid Days: {paid} | Approved OT: {otHours.toFixed(2)} तास | Approved Incentive: {money(inc)}</p>
+   {preview&&<div style={{marginTop:16}}><p className="muted">Approved Attendance नोंदी: {preview.attendance_records} | Paid Days: {paid} | Approved OT: {otHours.toFixed(2)} तास | Approved Incentive: {money(inc)}</p>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10}}>
      {[["Earned Salary",earned],["Approved OT",overtime],["Approved Incentive",inc],["Gross Earnings",gross],["Total Deductions",totalDed],["Net Pay",net]].map(([k,v])=><div className="stat" key={k}><small>{k}</small><b>{money(v)}</b></div>)}
     </div>
    </div>}
    <p className="muted">Paid Days: Present = 1, Half Day = 0.5. OT आणि Incentive फक्त Approved नोंदींमधून घेतले जातात. Statutory deductions सध्या Owner ने तपासून manual भरायच्या आहेत.</p>
-   <button onClick={save} disabled={loading||saving||!preview||!employee||!salary}>{saving?"Saving...":"Save Employee Payroll Draft"}</button>
+   <button onClick={save} disabled={loading||saving||!preview||!employee||!salary||period?.status==="Approved"}>{saving?"Saving...":"Save Employee Payroll Draft"}</button>
    {notice&&<p role="status">{notice}</p>}
   </section>
   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Monthly Payroll Register — {month}</h3><p className="muted">सर्व कर्मचारी नोंदी सेव्ह झाल्यावर Owner Approval द्या.</p></div><span className="pill">{entries.length} Employees</span><button className="secondary" onClick={loadRegister}>Refresh</button></div>
    {period&&<p><b>Period Status:</b> {period.status}</p>}
-   {entries.length===0?<p className="muted">या महिन्याचे Payroll entries अजून सेव्ह नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:900}}><thead><tr>{["Employee","Paid Days","OT Hours","Incentive","Gross","Deductions","Net Pay","Payment"].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{entries.map(x=>{const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;return <tr key={x.id}>{[emp?.employee_code+" — "+(emp?.full_name||""),x.paid_days,x.overtime_hours,money(x.incentive_amount),money(x.gross_amount),money(Number(x.advance_recovery)+Number(x.pf_deduction)+Number(x.esi_deduction)+Number(x.professional_tax)+Number(x.tds_deduction)+Number(x.other_deductions)),money(x.net_amount),x.payment_status].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}</tr>})}</tbody></table></div>}
-   {period?.status==="Draft"&&entries.length>0&&<button onClick={approve} style={{marginTop:14}}>Approve Monthly Payroll</button>}
+   {entries.length===0?<p className="muted">या महिन्याचे Payroll entries अजून सेव्ह नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:900}}><thead><tr>{["Employee","Payslip No.","Paid Days","OT Hours","Incentive","Gross","Deductions","Net Pay","Payment"].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{entries.map(x=>{const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;return <tr key={x.id}>{[emp?.employee_code+" — "+(emp?.full_name||""),x.payslip_number||"Pending Approval",x.paid_days,x.overtime_hours,money(x.incentive_amount),money(x.gross_amount),money(Number(x.advance_recovery)+Number(x.pf_deduction)+Number(x.esi_deduction)+Number(x.professional_tax)+Number(x.tds_deduction)+Number(x.other_deductions)),money(x.net_amount),x.payment_status].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}</tr>})}</tbody></table></div>}
+   {period?.status==="Draft"&&entries.length>0&&<button onClick={approve} style={{marginTop:14}}>Approve Monthly Payroll & Generate Payslip Numbers</button>}
   </section>
-  <section className="panel"><h3 style={{marginTop:0}}>Payroll Controls</h3><ul className="muted"><li>Payroll is saved as Draft and can be updated until Owner approval.</li><li>Approved payroll period is locked against further edits.</li><li>PF, ESI, Professional Tax and TDS are manual inputs; confirm legal applicability and amounts before saving.</li><li>Payment status remains Pending; bank transfer and payslip PDF release are separate future steps.</li></ul></section>
+  <section className="panel"><h3 style={{marginTop:0}}>Payroll Controls</h3><ul className="muted"><li>Payroll is saved as Draft and can be updated until Owner approval.</li><li>Approved payroll period is locked against further edits. Payslip numbers are assigned at Owner approval.</li><li>PF, ESI, Professional Tax and TDS are manual inputs; confirm legal applicability and amounts before saving.</li><li>Payment status remains Pending; bank transfer and payslip PDF release are separate future steps.</li></ul></section>
  </div>;
 }
 
