@@ -314,6 +314,47 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, advance: data }, 201);
     }
 
+
+    if (action === "payroll_payment_list") {
+      const month = requiredText(body.month, "Payroll month", 7);
+      if (!/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Payroll month must be YYYY-MM.");
+      const { data: period, error: periodError } = await admin.from("payroll_periods")
+        .select("id,period_name,status").eq("period_name",month).maybeSingle();
+      if (periodError) throw periodError;
+      if (!period) return json({success:true,period:null,entries:[],payments:[]});
+      const { data: entries, error: entriesError } = await admin.from("payroll_entries")
+        .select("id,employee_id,net_amount,payment_status,payslip_number,employees(employee_code,full_name)")
+        .eq("payroll_period_id",period.id).order("created_at");
+      if (entriesError) throw entriesError;
+      const ids=(entries??[]).map(x=>x.id);
+      let payments=[];
+      if(ids.length){
+        const {data,error}=await admin.from("payroll_payment_transactions")
+          .select("*,payroll_entries(payslip_number,employees(employee_code,full_name))")
+          .in("payroll_entry_id",ids).order("payment_date",{ascending:false});
+        if(error) throw error;
+        payments=data??[];
+      }
+      const totals=new Map();
+      for(const p of payments) totals.set(p.payroll_entry_id,(totals.get(p.payroll_entry_id)||0)+Number(p.amount||0));
+      return json({success:true,period,entries:(entries??[]).map(x=>({...x,paid_amount:totals.get(x.id)||0,outstanding_amount:Math.max(0,Number(x.net_amount)- (totals.get(x.id)||0))})),payments});
+    }
+
+    if (action === "payroll_payment_save") {
+      const entryId=requiredText(body.payroll_entry_id,"Payroll entry",60);
+      const amount=Number(body.amount);
+      if(!Number.isFinite(amount)||amount<=0) throw new Error("Payment amount must be greater than zero.");
+      const paymentDate=requiredText(body.payment_date,"Payment date",10);
+      const mode=requiredText(body.payment_mode,"Payment mode",30);
+      const {data,error}=await admin.rpc("record_payroll_payment",{
+        p_payroll_entry_id:entryId,p_payment_date:paymentDate,p_amount:amount,p_payment_mode:mode,
+        p_bank_reference:optionalText(body.bank_reference,100),p_bank_name:optionalText(body.bank_name,120),
+        p_remarks:optionalText(body.remarks,500),p_owner_id:authData.user.id,
+      });
+      if(error) throw error;
+      return json({success:true,...data},201);
+    }
+
     if (action === "payroll_preview" || action === "payroll_save" || action === "payroll_list" || action === "payroll_approve") {
       const month = requiredText(body.month, "Payroll month", 7);
       if (!/^\d{4}-\d{2}$/.test(month) || Number(month.slice(5, 7)) < 1 || Number(month.slice(5, 7)) > 12) {
