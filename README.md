@@ -44,3 +44,7 @@ Required GitHub Actions secrets: `SUPABASE_URL`, `PNS_AUTOMATION_SECRET`.
 Required Supabase Edge Function secrets: `SUPABASE_URL`, `PNS_SERVICE_ROLE_KEY`, `PNS_AUTOMATION_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `PNS_OWNER_WHATSAPP` (E.164 digits), `PNS_VEHICLE_EXPIRY_TEMPLATE` (approved Meta template name), and optionally `PNS_WHATSAPP_TEMPLATE_LANGUAGE` and `META_GRAPH_API_VERSION`.
 
 Apply migrations 011, 012 and 013 in order only after the existing production database has a verified restorable backup. Deploy the new Edge Function only after configuring its secrets and confirming the approved WhatsApp template exists. This workflow is intentionally not active until those setup steps and a successful manual test are completed.
+
+## Restore drill
+A guarded restore script is available at `scripts/restore-drill-nonproduction.sh`. It requires `RESTORE_TARGET_CONFIRM=NON_PRODUCTION`, refuses the known production project ref, decrypts the selected archive and restores it with `pg_restore` into the supplied target database. Use only a newly created, separate staging Supabase project. The script deliberately does not accept the production project ref.
+Backup script also uploads a SHA-256 checksum file and paginates the Drive retention listing.
