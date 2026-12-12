@@ -505,8 +505,7 @@ function ManagementDashboard({client,mode="dashboard"}){
    ["Incentives","Approved Amount",data.incentives.approved_amount],["Incentives","Films",data.incentives.films],
    ["RT Operations","Jobs",data.operations.jobs],["RT Operations","RT Reports",data.operations.rt_reports],
    ["Invoices","Total",data.invoices.total],["Invoices","Outstanding",data.invoices.outstanding]];
-  const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
-");
+  const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="PNS_Management_Report_"+data.month+".csv";a.click();URL.revokeObjectURL(url);
  }
@@ -557,8 +556,7 @@ function RTJobCostingWorkspace({client}){
  const selected=jobs.find(x=>x.job_number===jobNo);
  const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
  async function save(e){e.preventDefault();setSaving(true);setNotice("");try{const {data,error}=await client.functions.invoke("erp-admin",{body:{action:"rt_job_cost_save",job_number:jobNo,entry_date:date,entry_type:entryType,category,description,quantity:Number(quantity),unit,rate:Number(rate),employee_code:employee||null,reference_number:reference,remarks}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Entry save failed");setDescription("");setQuantity("1");setRate("0");setReference("");setRemarks("");await load();setNotice("Job Cost / Revenue नोंद Database मध्ये सेव्ह झाली.");}catch(e){setNotice("Entry सेव्ह झाली नाही: "+e.message);}finally{setSaving(false);}}
- function csv(){const rows=[["Job No","Project","Status","Film Qty","Reshoot Qty","Costs","Revenue","Profit / Loss"],...jobs.map(x=>[x.job_number,x.project_name,x.status,x.film_quantity,x.reshoot_quantity,x.cost_total,x.revenue_total,x.profit_loss])];const content=rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
-");const blob=new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="PNS_RT_Job_Profitability.csv";a.click();URL.revokeObjectURL(url);}
+ function csv(){const rows=[["Job No","Project","Status","Film Qty","Reshoot Qty","Costs","Revenue","Profit / Loss"],...jobs.map(x=>[x.job_number,x.project_name,x.status,x.film_quantity,x.reshoot_quantity,x.cost_total,x.revenue_total,x.profit_loss])];const content=rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");const blob=new Blob(["\uFEFF"+content],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="PNS_RT_Job_Profitability.csv";a.click();URL.revokeObjectURL(url);}
  return <div style={{display:"grid",gap:16}}>
   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>RT Job Costing & Profitability</h2><p className="muted" style={{margin:0}}>Job-wise Film Consumption, Reshoot, Source Loading, Labour, Travel, Revenue आणि Profit/Loss.</p></div><button className="secondary" onClick={load} disabled={loading}>Refresh</button></div>
    <form onSubmit={save} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginTop:16}}>
