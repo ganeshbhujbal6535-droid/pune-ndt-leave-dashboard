@@ -28,6 +28,7 @@ create table if not exists public.pns_incentive_entries (
 );
 create index if not exists pns_incentive_entries_date_idx on public.pns_incentive_entries(exposure_date desc);
 create index if not exists pns_incentive_entries_job_idx on public.pns_incentive_entries(rt_job_id);
+create unique index if not exists pns_incentive_entries_unique_idx on public.pns_incentive_entries(exposure_date,coalesce(rt_job_id,'00000000-0000-0000-0000-000000000000'::uuid),operation_mode,employee_ids);
 create table if not exists public.pns_incentive_audit_log (
  id uuid primary key default gen_random_uuid(),
  entry_id uuid references public.pns_incentive_entries(id) on delete restrict,
