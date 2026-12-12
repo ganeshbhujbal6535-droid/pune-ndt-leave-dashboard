@@ -40,3 +40,7 @@ alter table public.pns_incentive_rates enable row level security;
 alter table public.pns_incentive_entries enable row level security;
 alter table public.pns_incentive_audit_log enable row level security;
 -- No anon/authenticated policies. All access through owner-verified Edge Function.
+
+-- Initial policy reflects the Owner's current incentive rule; future changes use a new effective date.
+insert into public.pns_incentive_rates(effective_from,team_free_films,team_rate_per_film,single_rate_per_film)
+values('2026-01-01',60,7,10) on conflict(effective_from) do nothing;
