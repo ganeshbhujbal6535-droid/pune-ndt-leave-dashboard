@@ -11,7 +11,7 @@ Deno.serve(async(req)=>{
  if(!secret||req.headers.get("x-pns-automation-secret")!==secret)return reply({error:"Unauthorized"},401);
  const url=Deno.env.get("SUPABASE_URL"),key=Deno.env.get("PNS_SERVICE_ROLE_KEY");
  const token=Deno.env.get("WHATSAPP_ACCESS_TOKEN"),phoneId=Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
- const ownerPhone=Deno.env.get("PNS_OWNER_WHATSAPP")?.replace(/\\D/g,"");
+ const ownerPhone=Deno.env.get("PNS_OWNER_WHATSAPP")?.replace(/\D/g,"");
  const template=Deno.env.get("PNS_VEHICLE_EXPIRY_TEMPLATE");
  const language=Deno.env.get("PNS_WHATSAPP_TEMPLATE_LANGUAGE")||"en";
  if(!url||!key||!token||!phoneId||!ownerPhone||!template)return reply({error:"Missing required automation or WhatsApp configuration"},500);
