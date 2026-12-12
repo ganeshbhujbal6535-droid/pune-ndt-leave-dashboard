@@ -606,6 +606,81 @@ Deno.serve(async (req: Request) => {
       return { customer, site };
     };
 
+    if (action === "customer_list") {
+      const { data, error } = await admin.from("customers")
+        .select("*,customer_sites(*)").order("customer_name").limit(1000);
+      if (error) throw error;
+      return json({ success: true, customers: data ?? [] });
+    }
+
+    if (action === "customer_save") {
+      const id = optionalText(body.id, 80);
+      const customer_code = requiredText(body.customer_code, "Customer code", 40);
+      const customer_name = requiredText(body.customer_name, "Customer name", 160);
+      const gstin = optionalText(body.gstin, 15)?.toUpperCase() ?? null;
+      const pan = optionalText(body.pan, 10)?.toUpperCase() ?? null;
+      if (gstin && !/^\\d{2}[A-Z]{5}\\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new Error("Invalid GSTIN format.");
+      if (pan && !/^[A-Z]{5}\\d{4}[A-Z]$/.test(pan)) throw new Error("Invalid PAN format.");
+      const credit_days = Number(body.credit_days ?? 30);
+      if (!Number.isInteger(credit_days) || credit_days < 0 || credit_days > 365) throw new Error("Credit days must be between 0 and 365.");
+      const payload = {
+        customer_code, customer_name, gstin, pan,
+        contact_person: optionalText(body.contact_person, 120),
+        mobile: optionalText(body.mobile, 20),
+        email: optionalText(body.email, 160),
+        state: optionalText(body.state, 80),
+        billing_address: optionalText(body.billing_address, 1000),
+        credit_days, notes: optionalText(body.notes, 2000),
+        is_active: body.is_active !== false,
+        updated_at: new Date().toISOString(),
+      };
+      let query;
+      if (id) query = admin.from("customers").update(payload).eq("id", id);
+      else query = admin.from("customers").insert(payload);
+      const { data, error } = await query.select("*").single();
+      if (error) throw error;
+      return json({ success: true, customer: data }, id ? 200 : 201);
+    }
+
+    if (action === "customer_site_save") {
+      const id = optionalText(body.id, 80);
+      const customer_id = requiredText(body.customer_id, "Customer", 80);
+      const site_name = requiredText(body.site_name, "Site name", 160);
+      const payload = {
+        customer_id, site_code: optionalText(body.site_code, 40),
+        site_name, contact_person: optionalText(body.contact_person, 120),
+        mobile: optionalText(body.mobile, 20), address: optionalText(body.address, 1000),
+        notes: optionalText(body.notes, 2000), is_active: body.is_active !== false,
+        updated_at: new Date().toISOString(),
+      };
+      let query;
+      if (id) query = admin.from("customer_sites").update(payload).eq("id", id);
+      else query = admin.from("customer_sites").insert(payload);
+      const { data, error } = await query.select("*").single();
+      if (error) throw error;
+      return json({ success: true, site: data }, id ? 200 : 201);
+    }
+
+    if (action === "customer_status") {
+      const id = requiredText(body.id, "Customer ID", 80);
+      if (typeof body.is_active !== "boolean") throw new Error("Customer status is required.");
+      const { data, error } = await admin.from("customers").update({
+        is_active: body.is_active, updated_at: new Date().toISOString(),
+      }).eq("id", id).select("id,customer_code,customer_name,is_active").single();
+      if (error) throw error;
+      return json({ success: true, customer: data });
+    }
+
+    if (action === "customer_site_status") {
+      const id = requiredText(body.id, "Site ID", 80);
+      if (typeof body.is_active !== "boolean") throw new Error("Site status is required.");
+      const { data, error } = await admin.from("customer_sites").update({
+        is_active: body.is_active, updated_at: new Date().toISOString(),
+      }).eq("id", id).select("id,site_name,is_active").single();
+      if (error) throw error;
+      return json({ success: true, site: data });
+    }
+
     if (action === "rt_job_list") {
       const { data, error } = await admin.from("rt_jobs")
         .select("*,customers(customer_name),customer_sites(site_name,address),rt_job_team(employee_id,team_role,employees(employee_code,full_name)),rt_film_entries(*)")
