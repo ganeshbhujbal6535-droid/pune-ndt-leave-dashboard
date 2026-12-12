@@ -4,6 +4,7 @@ import { Activity, BadgeIndianRupee, BriefcaseBusiness, CalendarDays, ClipboardC
 
 const items=[
 ["dashboard","Dashboard","Overview",LayoutDashboard,"Active"],
+["management","Management Reports","Overview",ClipboardList,"Implemented"],
 ["hr","HR & Employees","People",Users,"Implemented"],
 ["attendance","Attendance & Shifts","People",CalendarDays,"Preview"],
 ["leave","Leave Management","People",ClipboardCheck,"Existing module"],
@@ -484,7 +485,65 @@ function CustomersWorkspace(){
  </div>;
 }
 
-export default function App(){
+export default 
+function ManagementDashboard({client,mode="dashboard"}){
+ const [month,setMonth]=useState(new Date().toLocaleDateString("en-CA").slice(0,7));
+ const [data,setData]=useState(null),[loading,setLoading]=useState(false),[notice,setNotice]=useState("");
+ async function load(){setLoading(true);setNotice("");try{const {data:result,error}=await client.functions.invoke("erp-admin",{body:{action:"management_dashboard",month}});if(error)throw error;if(!result?.success)throw new Error(result?.error||"Report request failed");setData(result);}catch(e){setNotice("Management Report लोड झाला नाही: "+e.message);}finally{setLoading(false);}}
+ useEffect(()=>{load();},[month,client]);
+ const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
+ const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
+ function downloadCsv(){
+  if(!data)return;
+  const rows=[["Pune NDT Services","Monthly Management Report",data.month],["Section","Metric","Value"],
+   ["Employees","Active",data.employees.active],["Employees","Inactive",data.employees.inactive],
+   ...Object.entries(data.attendance.summary).map(([k,v])=>["Attendance",k,v]),
+   ["Attendance","Approved OT Hours",data.attendance.approved_overtime_hours],
+   ["Leave","Pending Requests",data.leave.pending],["Leave","Approved Days",data.leave.days],
+   ["Payroll","Gross",data.payroll.gross],["Payroll","Net",data.payroll.net],["Payroll","Paid",data.payroll.paid],["Payroll","Outstanding",data.payroll.outstanding],
+   ["Incentives","Approved Amount",data.incentives.approved_amount],["Incentives","Films",data.incentives.films],
+   ["RT Operations","Jobs",data.operations.jobs],["RT Operations","RT Reports",data.operations.rt_reports],
+   ["Invoices","Total",data.invoices.total],["Invoices","Outstanding",data.invoices.outstanding]];
+  const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r
+");
+  const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="PNS_Management_Report_"+data.month+".csv";a.click();URL.revokeObjectURL(url);
+ }
+ const stat=(title,value,sub)=><article className="stat" key={title}><div className="stat-head">{title}</div><b>{value}</b><small>{sub}</small></article>;
+ const rows=(items,headers,render)=>items?.length?<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:600}}><thead><tr>{headers.map(h=><th key={h} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{h}</th>)}</tr></thead><tbody>{items.map((x,i)=><tr key={x.id||x.request_number||x.report_number||i}>{render(x).map((v,j)=><td key={j} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v??"—"}</td>)}</tr>)}</tbody></table></div>:<p className="muted">या महिन्यात नोंदी उपलब्ध नाहीत.</p>;
+ return <div style={{display:"grid",gap:16}}>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>{mode==="dashboard"?"Business Management Dashboard":"Monthly Management Reports"}</h2><p className="muted" style={{margin:0}}>HR, Attendance, Leave, Payroll, Incentives, RT Operations आणि Accounts यांचा एकत्रित आढावा.</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><label>Report Month <input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><button className="secondary" onClick={load} disabled={loading}>Refresh</button>{data&&<button onClick={downloadCsv}>Export CSV</button>}</div></div>{loading&&<p>Report Database मधून लोड होत आहे...</p>}{notice&&<p role="status">{notice}</p>}</section>
+  {data&&<>
+   <section className="stats">
+    {stat("Active Employees",data.employees.active,"Total "+data.employees.total+" · Inactive "+data.employees.inactive)}
+    {stat("Attendance Records",data.attendance.records,"Approved OT "+Number(data.attendance.approved_overtime_hours).toFixed(2)+" hrs")}
+    {stat("Pending Leave",data.leave.pending,"Requests · Approved "+data.leave.approved)}
+    {stat("RT Jobs",data.operations.jobs,"Completed "+data.operations.completed_jobs)}
+   </section>
+   <section className="stats">
+    {stat("Payroll Net",money(data.payroll.net),"Gross "+money(data.payroll.gross))}
+    {stat("Salary Paid",money(data.payroll.paid),"Outstanding "+money(data.payroll.outstanding))}
+    {stat("Approved Incentives",money(data.incentives.approved_amount),data.incentives.films+" Films · Eligible "+data.incentives.eligible_films)}
+    {stat("Invoice Outstanding",money(data.invoices.outstanding),"Invoice total "+money(data.invoices.total))}
+   </section>
+   <section className="columns">
+    <article className="panel"><h3>Attendance Summary</h3><p className="muted">{data.range.from} to {data.range.to}</p>{Object.entries(data.attendance.summary).length?Object.entries(data.attendance.summary).map(([k,v])=><div className="module" key={k}><b>{k}</b><em>{v} records</em></div>):<p className="muted">Attendance records नाहीत.</p>}</article>
+    <article className="panel"><h3>Leave Summary</h3><p className="muted">या महिन्यातील leave requests (month overlap).</p><div className="module"><b>Approved Leave Days</b><em>{Number(data.leave.days).toFixed(1)}</em></div><div className="module"><b>Pending Requests</b><em>{data.leave.pending}</em></div><div className="module"><b>Approved Requests</b><em>{data.leave.approved}</em></div></article>
+   </section>
+   <section className="panel"><h3>Payroll Register — {month}</h3><p className="muted">Period: {data.payroll.period?.status||"Not created"} · Net {money(data.payroll.net)} · Paid {money(data.payroll.paid)} · Due {money(data.payroll.outstanding)}</p>
+    {rows(data.payroll.entries,["Employee","Net Pay","Paid","Outstanding","Status"],x=>{const e=Array.isArray(x.employees)?x.employees[0]:x.employees;return [(e?.employee_code||"")+" — "+(e?.full_name||""),money(x.net_amount),money(x.paid_amount),money(x.outstanding_amount),x.payment_status]})}
+   </section>
+   <section className="panel"><h3>Leave Request Register</h3>{rows(data.leave.items,["Request","Employee","Type","From","To","Days","Status"],x=>{const e=Array.isArray(x.employees)?x.employees[0]:x.employees;return [x.request_number,(e?.employee_code||"")+" — "+(e?.full_name||""),x.leave_type,x.start_date,x.end_date,x.total_days,x.status]})}</section>
+   <section className="columns">
+    <article className="panel"><h3>RT Job Summary</h3><p className="muted">Jobs by planned date in selected month.</p>{rows(data.operations.jobs_list,["Job No.","Project","Planned","Priority","Status"],x=>[x.job_number,x.project_name,x.planned_date,x.priority,x.status])}</article>
+    <article className="panel"><h3>RT Report Summary</h3><p className="muted">{data.operations.accepted_reports} Accepted of {data.operations.rt_reports} reports.</p>{rows(data.operations.reports_list,["Report No.","Date","Result"],x=>[x.report_number,x.report_date,x.overall_result])}</article>
+   </section>
+   <section className="panel"><h3>Invoice Summary</h3><p className="muted">Document date selected month · Outstanding {money(data.invoices.outstanding)}</p>{rows(data.invoices.items,["Document","Type","Total","Balance","Status"],x=>[x.document_number,x.document_type,money(x.total_amount),money(x.balance_amount),x.status])}</section>
+  </>}
+ </div>;
+}
+
+function App(){
  const [active,setActive]=useState("dashboard"),[session,setSession]=useState(null),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[search,setSearch]=useState(""),[menu,setMenu]=useState(false);
  useEffect(()=>{if(!supabase)return;let alive=true;supabase.auth.getSession().then(({data})=>{if(alive)setSession(data.session)});const {data}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>{alive=false;data.subscription.unsubscribe()}},[]);
  const current=items.find(x=>x[0]===active)||items[0], groups=["Overview","People","Operations","Finance","Administration"];
@@ -496,6 +555,6 @@ export default function App(){
  <aside className={menu?"sidebar open":"sidebar"}><div className="brand"><div className="logo"><Factory/></div><div><b>PUNE NDT</b><small>SERVICES · ERP</small></div><button className="close" onClick={()=>setMenu(false)}><X/></button></div><div className="workspace"><i/> Company Workspace</div><nav>{groups.map(g=><section key={g}><p>{g}</p>{items.filter(x=>x[2]===g&&x[1].toLowerCase().includes(search.toLowerCase())).map(x=>{const Icon=x[3];return <button key={x[0]} className={active===x[0]?"nav active":"nav"} onClick={()=>{setActive(x[0]);setMenu(false)}}><Icon size={17}/>{x[1]}{x[0]==="leave"&&<i className="dot"/>}</button>})}</section>)}</nav><div className="side-foot"><ShieldCheck size={16}/> Owner workspace<button className="nav" onClick={signOut}><LogOut size={17}/> Sign out</button></div></aside>
  <main className="main"><header><button className="hamb" onClick={()=>setMenu(true)}><Menu/></button><div className="breadcrumb">Pune NDT Services <span>/</span> {current[1]}</div><div className="search"><Search size={16}/><input placeholder="Filter modules" value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="avatar">GB</div></header>
  <div className="content"><div className="page-head"><div><p className="eyebrow">COMPANY OVERVIEW</p><h1>{current[1]}</h1><p className="muted">{active==="dashboard"?"Your business operations at a glance.":"Module workspace and implementation status."}</p></div><span className={current[4]==="Active"||current[4]==="Existing module"?"pill ready":"pill"}>{current[4]}</span></div>
- {active==="dashboard"?<><section className="hero"><p>WELCOME TO YOUR WORKSPACE</p><h2>One system. Every operation.</h2><span>Manage people, projects, radiography work and business finance from one place.</span><div className="hero-icon"><Gauge size={48}/></div></section><section className="stats"><Stat title="Employees" value="15" sub="Current employee master" Icon={Users}/><Stat title="Leave requests" value="—" sub="Live connection in next step" Icon={ClipboardCheck}/><Stat title="RT jobs" value="—" sub="Operations module planned" Icon={Factory}/><Stat title="Pending invoices" value="—" sub="Accounts module planned" Icon={FileText}/></section><section className="columns"><article className="panel"><h3>ERP Modules</h3><p className="muted">Implementation status</p>{items.slice(1,9).map(x=>{const Icon=x[3];return <button className="module" key={x[0]} onClick={()=>setActive(x[0])}><span><Icon size={17}/></span><b>{x[1]}<small>{x[2]}</small></b><em className={x[4]==="Existing module"?"done":""}>{x[4]}</em></button>})}</article><article className="panel"><h3>Development priorities</h3><p className="muted">Recommended implementation order</p><ol className="priorities"><li><b>HR & Employee Master</b><small>Employee records, roles and documents</small></li><li><b>Attendance & Leave</b><small>Shifts, overtime and leave balance</small></li><li><b>Incentives & Payroll</b><small>Rules, salary and payslips</small></li><li><b>RT Operations & Reports</b><small>Jobs, film tracking, QC and reporting</small></li></ol></article></section></>:active==="hr"?<EmployeeMaster client={supabase}/>:active==="attendance"?<AttendanceWorkspace client={supabase}/>:active==="incentives"?<IncentiveWorkspace client={supabase}/>:active==="payroll"?<PayrollWorkspace client={supabase}/>:active==="finance"?<AccountsWorkspace client={client}/>:active==="rtjobs"?<RTJobWorkspace client={supabase}/>:active==="reports"?<RTReportsWorkspace client={supabase}/>:active==="inventory"?<InventoryWorkspace client={supabase}/>:active==="customers"?<CustomersWorkspace/>:active==="settings"?<SettingsWorkspace/>:<section className="panel placeholder"><div className="placeholder-icon"><ClipboardList/></div><h2>{current[1]}</h2><p>This module is included in the ERP build plan. Its screens, database tables, permissions and workflows will be implemented and tested in the development branch before production release.</p><div><span>Module status</span><b>{current[4]}</b></div><div><span>Environment</span><b>Development branch only</b></div></section>}
+ {active==="dashboard"?<ManagementDashboard client={supabase}/>:active==="management"?<ManagementDashboard client={supabase} mode="reports"/>:active==="hr"?<EmployeeMaster client={supabase}/>:active==="attendance"?<AttendanceWorkspace client={supabase}/>:active==="incentives"?<IncentiveWorkspace client={supabase}/>:active==="payroll"?<PayrollWorkspace client={supabase}/>:active==="finance"?<AccountsWorkspace client={client}/>:active==="rtjobs"?<RTJobWorkspace client={supabase}/>:active==="reports"?<RTReportsWorkspace client={supabase}/>:active==="inventory"?<InventoryWorkspace client={supabase}/>:active==="customers"?<CustomersWorkspace/>:active==="settings"?<SettingsWorkspace/>:<section className="panel placeholder"><div className="placeholder-icon"><ClipboardList/></div><h2>{current[1]}</h2><p>This module is included in the ERP build plan. Its screens, database tables, permissions and workflows will be implemented and tested in the development branch before production release.</p><div><span>Module status</span><b>{current[4]}</b></div><div><span>Environment</span><b>Development branch only</b></div></section>}
  <footer>© {new Date().getFullYear()} Pune NDT Services <span>ERP V2 · Development build</span></footer></div></main></div>
 }
