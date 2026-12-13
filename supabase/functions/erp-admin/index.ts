@@ -192,7 +192,7 @@ Deno.serve(async (req: Request) => {
       const leaveType=requiredText(body.leave_type,"Leave type",20);
       if(!["CL","SL","EL","Emergency"].includes(leaveType)) throw new Error("Invalid leave type.");
       const start=requiredText(body.start_date,"Start date",10), end=requiredText(body.end_date,"End date",10);
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||end<start) throw new Error("Invalid leave date range.");
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start) throw new Error("Invalid leave date range.");
       const days=Math.floor((Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000)+1;
       if(days<1||days>365) throw new Error("Invalid leave duration.");
       const {data:emp,error:empError}=await admin.from("employees").select("id").eq("employee_code",employeeCode).eq("is_active",true).maybeSingle();
@@ -241,8 +241,8 @@ Deno.serve(async (req: Request) => {
       const endTime = requiredText(body.end_time, "End Time", 8);
       const breakMinutes = Number(body.break_minutes);
       const minimumDutyHours = Number(body.minimum_duty_hours);
-      if (!/^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$/.test(startTime) ||
-          !/^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$/.test(endTime)) {
+      if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(startTime) ||
+          !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(endTime)) {
         throw new Error("Enter valid 24-hour shift times.");
       }
       if (!Number.isInteger(breakMinutes) || breakMinutes < 0 || breakMinutes > 720) {
@@ -925,8 +925,8 @@ Deno.serve(async (req: Request) => {
       const customer_name = requiredText(body.customer_name, "Customer name", 160);
       const gstin = optionalText(body.gstin, 15)?.toUpperCase() ?? null;
       const pan = optionalText(body.pan, 10)?.toUpperCase() ?? null;
-      if (gstin && !/^\\d{2}[A-Z]{5}\\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new Error("Invalid GSTIN format.");
-      if (pan && !/^[A-Z]{5}\\d{4}[A-Z]$/.test(pan)) throw new Error("Invalid PAN format.");
+      if (gstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new Error("Invalid GSTIN format.");
+      if (pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)) throw new Error("Invalid PAN format.");
       const credit_days = Number(body.credit_days ?? 30);
       if (!Number.isInteger(credit_days) || credit_days < 0 || credit_days > 365) throw new Error("Credit days must be between 0 and 365.");
       const payload = {
