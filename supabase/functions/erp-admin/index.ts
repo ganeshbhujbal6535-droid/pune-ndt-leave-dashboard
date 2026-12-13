@@ -462,7 +462,14 @@ Deno.serve(async (req: Request) => {
       const threshold = Number(body.threshold_films ?? (teamSize === 2 ? incentiveRules?.incentive_team_threshold ?? 60 : incentiveRules?.incentive_single_threshold ?? 1));
       const rate = Number(body.rate_per_film ?? (teamSize === 2 ? incentiveRules?.incentive_team_rate ?? 7 : incentiveRules?.incentive_single_rate ?? 10));
       if (!Number.isInteger(threshold) || threshold < 0 || threshold > 100000 || !Number.isFinite(rate) || rate < 0 || rate > 100000) throw new Error("Owner-defined threshold and rate must be valid non-negative values.");
-      const eligibleFilms = Math.max(0, filmQuantity - threshold);
+      const dailyCounts = await Promise.all(staff!.map(async (person) => {
+        const { data: priorRows, error: priorError } = await admin.from("incentive_entries")
+          .select("film_quantity").eq("employee_id", person.id).eq("incentive_date", incentiveDate);
+        if (priorError) throw priorError;
+        return (priorRows ?? []).reduce((sum: number, row: any) => sum + Number(row.film_quantity || 0), 0);
+      }));
+      const priorDailyFilms = dailyCounts.length ? Math.max(...dailyCounts) : 0;
+      const eligibleFilms = Math.max(0, priorDailyFilms + filmQuantity - threshold) - Math.max(0, priorDailyFilms - threshold);
       const amount = eligibleFilms * rate;
       const job = optionalText(body.job_reference, 120);
       const customer = optionalText(body.customer_site, 160);
