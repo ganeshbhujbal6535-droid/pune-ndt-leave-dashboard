@@ -771,13 +771,49 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, invoices: data ?? [] });
     }
 
+    if (action === "invoice_next_number") {
+      const docType = requiredText(body.document_type, "Document type", 40);
+      const typeMap: Record<string, string> = {
+        "Quotation": "QUOTATION", "Proforma Invoice": "PROFORMA_INVOICE",
+        "Tax Invoice": "TAX_INVOICE", "Credit Note": "CREDIT_NOTE",
+      };
+      const sequenceType = typeMap[docType];
+      if (!sequenceType) throw new Error("Invalid document type.");
+      const docDate = validDate(requiredText(body.document_date, "Document date", 10), "Document Date", true)!;
+      const parsed = new Date(docDate + "T00:00:00Z");
+      const year = parsed.getUTCMonth() >= 3 ? parsed.getUTCFullYear() : parsed.getUTCFullYear() - 1;
+      const { data, error } = await admin.rpc("erp_next_document_number", { p_document_type: sequenceType, p_year: year });
+      if (error) throw error;
+      return json({ success: true, document_number: data });
+    }
+
+    if (action === "rt_report_next_number") {
+      const reportDate = validDate(requiredText(body.report_date, "Report date", 10), "Report Date", true)!;
+      const parsed = new Date(reportDate + "T00:00:00Z");
+      const year = parsed.getUTCMonth() >= 3 ? parsed.getUTCFullYear() : parsed.getUTCFullYear() - 1;
+      const { data, error } = await admin.rpc("erp_next_document_number", { p_document_type: "RT_REPORT", p_year: year });
+      if (error) throw error;
+      return json({ success: true, report_number: data });
+    }
+
     if (action === "invoice_save") {
       const docType = requiredText(body.document_type, "Document type", 40);
       if (!["Quotation", "Proforma Invoice", "Tax Invoice", "Credit Note"].includes(docType)) {
         throw new Error("Invalid document type.");
       }
-      const docNumber = requiredText(body.document_number, "Document number", 60);
-      const docDate = requiredText(body.document_date, "Document date", 10);
+      const docDate = validDate(requiredText(body.document_date, "Document date", 10), "Document Date", true)!;
+      let docNumber = optionalText(body.document_number, 60);
+      if (!docNumber) {
+        const parsed = new Date(docDate + "T00:00:00Z");
+        const year = parsed.getUTCMonth() >= 3 ? parsed.getUTCFullYear() : parsed.getUTCFullYear() - 1;
+        const typeMap: Record<string, string> = {
+          "Quotation": "QUOTATION", "Proforma Invoice": "PROFORMA_INVOICE",
+          "Tax Invoice": "TAX_INVOICE", "Credit Note": "CREDIT_NOTE",
+        };
+        const { data, error } = await admin.rpc("erp_next_document_number", { p_document_type: typeMap[docType], p_year: year });
+        if (error) throw error;
+        docNumber = requiredText(data, "Generated document number", 60);
+      }
       const customerName = requiredText(body.customer_name, "Customer name", 160);
       const gstin = optionalText(body.gstin, 15)?.toUpperCase() ?? null;
       if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
@@ -1097,8 +1133,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "rt_report_save") {
-      const reportNumber = requiredText(body.report_number, "Report number", 80);
       const reportDate = validDate(requiredText(body.report_date, "Report date", 10), "Report Date", true)!;
+      let reportNumber = optionalText(body.report_number, 80);
+      if (!reportNumber) {
+        const parsed = new Date(reportDate + "T00:00:00Z");
+        const year = parsed.getUTCMonth() >= 3 ? parsed.getUTCFullYear() : parsed.getUTCFullYear() - 1;
+        const { data, error } = await admin.rpc("erp_next_document_number", { p_document_type: "RT_REPORT", p_year: year });
+        if (error) throw error;
+        reportNumber = requiredText(data, "Generated report number", 80);
+      }
       const customerName = requiredText(body.customer_name, "Customer name", 160);
       const siteName = optionalText(body.site_name, 160);
       const jointNumber = requiredText(body.joint_number, "Joint number", 100);
