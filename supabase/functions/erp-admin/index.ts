@@ -1073,6 +1073,18 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, jobs: data ?? [] });
     }
 
+    if (action === "rt_job_status_update") {
+      const jobNumber = requiredText(body.job_number, "Job number", 60);
+      const allowed = ["Draft","Scheduled","In Progress","On Hold","Completed","Cancelled"];
+      const status = requiredText(body.status, "Status", 30);
+      if (!allowed.includes(status)) throw new Error("Invalid RT Job status.");
+      const { data, error } = await admin.from("rt_jobs").update({ status, updated_at: new Date().toISOString() })
+        .eq("job_number", jobNumber).select("id,job_number,status,updated_at").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("RT Job not found.");
+      return json({ success: true, job: data });
+    }
+
     if (action === "rt_job_save") {
       const plannedDate = validDate(body.planned_date, "Planned Date");
       let jobNumber = optionalText(body.job_number, 60);
