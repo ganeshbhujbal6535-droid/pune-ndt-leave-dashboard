@@ -148,6 +148,52 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, employee: data });
     }
 
+    if (action === "shift_admin_list") {
+      const { data, error } = await admin.from("attendance_shifts")
+        .select("*").order("shift_code");
+      if (error) throw error;
+      return json({ success: true, shifts: data ?? [] });
+    }
+
+    if (action === "shift_save") {
+      const id = optionalText(body.id, 60);
+      const shiftCode = requiredText(body.shift_code, "Shift Code", 20).toUpperCase();
+      const shiftName = requiredText(body.shift_name, "Shift Name", 80);
+      const startTime = requiredText(body.start_time, "Start Time", 8);
+      const endTime = requiredText(body.end_time, "End Time", 8);
+      const breakMinutes = Number(body.break_minutes);
+      const minimumDutyHours = Number(body.minimum_duty_hours);
+      if (!/^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$/.test(startTime) ||
+          !/^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$/.test(endTime)) {
+        throw new Error("Enter valid 24-hour shift times.");
+      }
+      if (!Number.isInteger(breakMinutes) || breakMinutes < 0 || breakMinutes > 720) {
+        throw new Error("Break Minutes must be between 0 and 720.");
+      }
+      if (!Number.isFinite(minimumDutyHours) || minimumDutyHours < 0 || minimumDutyHours > 24) {
+        throw new Error("Minimum Duty Hours must be between 0 and 24.");
+      }
+      const record = {
+        shift_code: shiftCode, shift_name: shiftName, start_time: startTime,
+        end_time: endTime, break_minutes: breakMinutes,
+        minimum_duty_hours: minimumDutyHours, is_night_shift: body.is_night_shift === true,
+      };
+      const write = id
+        ? await admin.from("attendance_shifts").update(record).eq("id", id).select("*").single()
+        : await admin.from("attendance_shifts").insert(record).select("*").single();
+      if (write.error) throw write.error;
+      return json({ success: true, shift: write.data });
+    }
+
+    if (action === "shift_status") {
+      const id = requiredText(body.id, "Shift ID", 60);
+      if (typeof body.is_active !== "boolean") throw new Error("Shift status must be Active or Inactive.");
+      const { data, error } = await admin.from("attendance_shifts")
+        .update({ is_active: body.is_active }).eq("id", id).select("*").single();
+      if (error) throw error;
+      return json({ success: true, shift: data });
+    }
+
     if (action === "shifts_list") {
       const { data, error } = await admin.from("attendance_shifts")
         .select("*").eq("is_active", true).order("shift_code");
