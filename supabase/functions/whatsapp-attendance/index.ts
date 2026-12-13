@@ -37,7 +37,7 @@ Deno.serve(async (req: Request) => {
     for (const m of messages) {
       const sender = String(m.from ?? "");
       const text = String(m.text?.body ?? "").trim();
-      const command = text.toUpperCase().split(/\s+/)[0];
+      const command = m.type === "location" ? "LOCATION" : text.toUpperCase().split(/\s+/)[0];
       const exposureText = command === "OUT" ? text.trim().split(/\s+/)[1] : null;
       const totalExposures = exposureText == null ? null : Number(exposureText);
       const messageId = String(m.id ?? "");
