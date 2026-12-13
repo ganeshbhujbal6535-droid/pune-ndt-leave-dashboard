@@ -185,6 +185,29 @@ Deno.serve(async (req: Request) => {
       }
       const checkIn = optionalText(body.check_in, 40);
       const checkOut = optionalText(body.check_out, 40);
+      const breakMinutes = Math.max(0, Math.min(720, Math.floor(Number(body.break_minutes) || 0)));
+      let minimumDutyHours = 12;
+      if (shiftId) {
+        const { data: shiftRule, error: shiftRuleError } = await admin.from("attendance_shifts")
+          .select("minimum_duty_hours").eq("id", shiftId).single();
+        if (shiftRuleError) throw shiftRuleError;
+        minimumDutyHours = Math.max(0, Math.min(24, Number(shiftRule.minimum_duty_hours ?? 12)));
+      }
+      let workedMinutes = 0;
+      let overtimeMinutes = 0;
+      if (body.attendance_status === "Present" || body.attendance_status === "Half Day") {
+        if (!checkIn || !checkOut) throw new Error("Check-in and Check-out are required for working attendance.");
+        const inMs = Date.parse(checkIn);
+        const outMs = Date.parse(checkOut);
+        if (!Number.isFinite(inMs) || !Number.isFinite(outMs) || outMs <= inMs) {
+          throw new Error("Invalid Check-in / Check-out time. Check-out must be later than Check-in.");
+        }
+        const grossMinutes = Math.round((outMs - inMs) / 60000);
+        if (grossMinutes > 24 * 60) throw new Error("One attendance entry cannot exceed 24 hours.");
+        if (breakMinutes >= grossMinutes) throw new Error("Break must be shorter than the total duty duration.");
+        workedMinutes = grossMinutes - breakMinutes;
+        overtimeMinutes = Math.max(0, workedMinutes - Math.round(minimumDutyHours * 60));
+      }
       const record = {
         employee_id: employee.id,
         attendance_date: attendanceDate,
@@ -192,9 +215,9 @@ Deno.serve(async (req: Request) => {
         attendance_status: body.attendance_status,
         check_in: checkIn,
         check_out: checkOut,
-        break_minutes: Math.max(0, Number(body.break_minutes) || 0),
-        worked_minutes: Math.max(0, Number(body.worked_minutes) || 0),
-        overtime_minutes: Math.max(0, Number(body.overtime_minutes) || 0),
+        break_minutes: breakMinutes,
+        worked_minutes: workedMinutes,
+        overtime_minutes: overtimeMinutes,
         remarks: optionalText(body.remarks, 500),
         entered_by: authData.user.id,
       };
@@ -212,7 +235,11 @@ Deno.serve(async (req: Request) => {
 
     if (action === "attendance_approve") {
       const id = requiredText(body.id, "Attendance record ID", 60);
-      const approvedMinutes = Math.max(0, Number(body.approved_overtime_minutes) || 0);
+      const { data: existingAttendance, error: existingError } = await admin.from("attendance_records")
+        .select("overtime_minutes").eq("id", id).single();
+      if (existingError) throw existingError;
+      const requestedMinutes = Math.max(0, Math.floor(Number(body.approved_overtime_minutes) || 0));
+      const approvedMinutes = Math.min(requestedMinutes, Math.max(0, Number(existingAttendance.overtime_minutes) || 0));
       const { data, error } = await admin.from("attendance_records").update({
         approved_overtime_minutes: approvedMinutes,
         approved_by: authData.user.id,
