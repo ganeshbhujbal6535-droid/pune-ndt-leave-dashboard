@@ -322,6 +322,63 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, attendance: data ?? [] });
     }
 
+    if (action === "attendance_check_in") {
+      const employeeCode=requiredText(body.employee_id,"Employee ID",60);
+      const attendanceDate=requiredText(body.attendance_date,"Attendance date",10);
+      const {data:employee,error:employeeError}=await admin.from("employees").select("id").eq("employee_code",employeeCode).eq("is_active",true).maybeSingle();
+      if(employeeError) throw employeeError;
+      if(!employee) throw new Error("Active employee not found.");
+      const shiftId=optionalText(body.shift_id,60);
+      let shift=null;
+      if(shiftId){const q=await admin.from("attendance_shifts").select("id,start_time,end_time,is_night_shift").eq("id",shiftId).eq("is_active",true).maybeSingle();if(q.error)throw q.error;shift=q.data;if(!shift)throw new Error("Selected shift is not active.");}
+      const checkIn=requiredText(body.check_in,"Check-in time",40);
+      const inMs=Date.parse(checkIn);if(!Number.isFinite(inMs))throw new Error("Invalid Check-in time.");
+      const {data:rules,error:rulesError}=await admin.from("company_settings").select("attendance_in_grace_minutes").limit(1).maybeSingle();
+      if(rulesError)throw rulesError;
+      let lateMinutes=0;
+      if(shift){
+        const start=new Date(attendanceDate+"T"+String(shift.start_time).slice(0,8)+"+05:30");
+        const delta=Math.floor((inMs-start.getTime())/60000);
+        lateMinutes=Math.max(0,delta-Number(rules?.attendance_in_grace_minutes??15));
+      }
+      const record={employee_id:employee.id,attendance_date:attendanceDate,shift_id:shiftId,attendance_status:"Present",check_in:checkIn,late_minutes:lateMinutes,entered_by:authData.user.id,source:"Manual"};
+      const write=await admin.from("attendance_records").insert(record).select("*").single();
+      if(write.error)throw write.error;
+      return json({success:true,attendance:write.data,late_minutes:lateMinutes});
+    }
+
+    if (action === "attendance_check_out") {
+      const id=requiredText(body.id,"Attendance record ID",60);
+      const checkOut=requiredText(body.check_out,"Check-out time",40);
+      const outMs=Date.parse(checkOut);if(!Number.isFinite(outMs))throw new Error("Invalid Check-out time.");
+      const exposures=Number(body.total_exposures);
+      if(!Number.isSafeInteger(exposures)||exposures<0)throw new Error("Total No. of Exposures is mandatory before Check-out.");
+      const breakMinutes=Math.max(0,Math.min(720,Math.floor(Number(body.break_minutes)||0)));
+      const {data:existing,error:readError}=await admin.from("attendance_records").select("*,attendance_shifts(start_time,end_time,is_night_shift)").eq("id",id).single();
+      if(readError)throw readError;
+      if(existing.check_out)throw new Error("This employee has already checked out.");
+      const inMs=Date.parse(existing.check_in);if(!Number.isFinite(inMs)||outMs<=inMs)throw new Error("Check-out must be later than Check-in.");
+      const gross=Math.round((outMs-inMs)/60000);if(gross>1440||breakMinutes>=gross)throw new Error("Invalid duty duration or break.");
+      const worked=gross-breakMinutes;
+      const {data:rules,error:rulesError}=await admin.from("company_settings").select("attendance_full_day_hours,attendance_half_day_hours,attendance_out_grace_minutes").limit(1).maybeSingle();
+      if(rulesError)throw rulesError;
+      const full=Math.round(Number(rules?.attendance_full_day_hours??8)*60),half=Math.round(Number(rules?.attendance_half_day_hours??4)*60);
+      const status=worked>=full?"Present":worked>=half?"Half Day":"Absent";
+      let earlyMinutes=0;
+      const sh=Array.isArray(existing.attendance_shifts)?existing.attendance_shifts[0]:existing.attendance_shifts;
+      if(sh){
+        const endDate=new Date(existing.attendance_date+"T00:00:00+05:30");
+        if(sh.is_night_shift)endDate.setDate(endDate.getDate()+1);
+        const end=new Date(endDate.toISOString().slice(0,10)+"T"+String(sh.end_time).slice(0,8)+"+05:30");
+        const early=Math.floor((end.getTime()-outMs)/60000);
+        earlyMinutes=Math.max(0,early-Number(rules?.attendance_out_grace_minutes??15));
+      }
+      const update={check_out:checkOut,break_minutes:breakMinutes,worked_minutes:worked,total_exposures:exposures,attendance_status:status,early_departure_minutes:earlyMinutes,overtime_minutes:Math.max(0,worked-Math.round(Number(existing.attendance_shifts?.minimum_duty_hours??8)*60)),...(body.check_out_latitude!=null?{check_out_latitude:Number(body.check_out_latitude),check_out_longitude:Number(body.check_out_longitude),check_out_accuracy_m:Number(body.check_out_accuracy_m),check_out_location_captured_at:optionalText(body.check_out_location_captured_at,40)}:{})};
+      const write=await admin.from("attendance_records").update(update).eq("id",id).is("check_out",null).select("*").single();
+      if(write.error)throw write.error;
+      return json({success:true,attendance:write.data,attendance_status:status,early_departure_minutes:earlyMinutes});
+    }
+
     if (action === "attendance_save") {
       const employeeId = requiredText(body.employee_id, "Employee ID", 60);
       const attendanceDate = requiredText(body.attendance_date, "Attendance date", 10);
