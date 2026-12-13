@@ -398,7 +398,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "incentive_create") {
-      const incentiveDate = requiredText(body.incentive_date, "Incentive date", 10);
+      const incentiveDate = validDate(body.incentive_date, "Incentive Date", true)!;
       const teamSize = Number(body.team_size);
       if (![1, 2].includes(teamSize)) throw new Error("Team size must be 1 or 2.");
       const filmQuantity = Number(body.film_quantity);
@@ -467,7 +467,7 @@ Deno.serve(async (req: Request) => {
       const employeeCode = requiredText(body.employee_id, "Employee ID", 30);
       const amount = Number(body.amount);
       if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) throw new Error("Advance amount must be greater than zero.");
-      const advanceDate = requiredText(body.advance_date, "Advance date", 10);
+      const advanceDate = validDate(body.advance_date, "Advance Date", true)!;
       const { data: employee, error: employeeError } = await admin.from("employees")
         .select("id").eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
       if (employeeError) throw employeeError;
@@ -511,7 +511,7 @@ Deno.serve(async (req: Request) => {
       const entryId=requiredText(body.payroll_entry_id,"Payroll entry",60);
       const amount=Number(body.amount);
       if(!Number.isFinite(amount)||amount<=0) throw new Error("Payment amount must be greater than zero.");
-      const paymentDate=requiredText(body.payment_date,"Payment date",10);
+      const paymentDate=validDate(body.payment_date,"Payment Date",true)!;
       const mode=requiredText(body.payment_mode,"Payment mode",30);
       const {data,error}=await admin.rpc("record_payroll_payment",{
         p_payroll_entry_id:entryId,p_payment_date:paymentDate,p_amount:amount,p_payment_mode:mode,
@@ -681,7 +681,7 @@ Deno.serve(async (req: Request) => {
       if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000000) {
         throw new Error("Receipt amount must be a valid positive amount.");
       }
-      const paymentDate = requiredText(body.payment_date, "Payment date", 10);
+      const paymentDate = validDate(body.payment_date, "Payment Date", true)!;
       const paymentMode = requiredText(body.payment_mode, "Payment mode", 30);
       const allowedModes = ["Bank Transfer", "NEFT", "RTGS", "UPI", "Cheque", "Cash", "Other"];
       if (!allowedModes.includes(paymentMode)) throw new Error("Invalid payment mode.");
