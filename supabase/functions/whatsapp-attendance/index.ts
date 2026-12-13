@@ -85,7 +85,7 @@ Deno.serve(async (req: Request) => {
           const financialYear = String(fyStart) + "-" + String(fyStart + 1).slice(-2);
           const { data: balances, error: balanceError } = await db.from("leave_balances").select("leave_type,opening_days,credited_days,used_days,adjusted_days").eq("employee_id", employee.id).eq("financial_year", financialYear);
           if (balanceError) throw balanceError;
-          const { data: emergencyRows, error: emergencyError } = await db.from("leave_requests").select("total_days").eq("employee_id", employee.id).eq("leave_type", "Emergency").eq("status", "Approved").gte("start_date", String(fyStart) + "-04-01").lte("start_date", String(fyStart + 1) + "-03-31");
+          const { data: emergencyRows, error: emergencyError } = await db.from("leave_requests").select("total_days").eq("employee_id", employee.id).eq("leave_type", "Emergency").eq("status", "Approved").lte("start_date", String(fyStart + 1) + "-03-31").gte("end_date", String(fyStart) + "-04-01");
           if (emergencyError) throw emergencyError;
           const entitlement: Record<string, number> = { CL: 12, SL: 6, EL: 13 };
           const available = (type: string) => { const row = (balances ?? []).find((b: any) => b.leave_type === type); if (!row) return entitlement[type]; return Number(row.opening_days ?? 0) + Number(row.credited_days ?? 0) + Number(row.adjusted_days ?? 0) - Number(row.used_days ?? 0); };
