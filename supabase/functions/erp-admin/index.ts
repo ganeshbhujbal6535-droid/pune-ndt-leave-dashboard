@@ -1321,7 +1321,7 @@ Deno.serve(async (req: Request) => {
       }));
       if (cleanFilms.some((f: any) => f.density !== null && (!Number.isFinite(f.density) || f.density < 0))) throw new Error("Film density must be a valid non-negative number.");
       const { data: report, error: reportError } = await admin.from("rt_reports").insert({
-        report_number: reportNumber, report_date: reportDate, job_id: jobId, customer_id: customer.id,
+        report_number: reportNumber, report_date: reportDate, report_type: ["EN","U-Stamp","Non-U Stamp"].includes(body.report_type) ? body.report_type : "U-Stamp", job_id: jobId, customer_id: customer.id,
         site_id: site?.id ?? null, drawing_number: optionalText(body.drawing_number, 100),
         item_description: optionalText(body.item_description, 160), joint_number: jointNumber,
         material: optionalText(body.material, 100), thickness_mm: thickness,
