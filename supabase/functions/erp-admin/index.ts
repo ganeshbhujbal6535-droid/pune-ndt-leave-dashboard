@@ -1128,10 +1128,13 @@ Deno.serve(async (req: Request) => {
       const openingSheets = Number(body.opening_sheets ?? 0);
       const reorderSheets = Number(body.reorder_sheets ?? 0);
       if (!Number.isInteger(sheetsPerPacket) || sheetsPerPacket < 1 || !Number.isInteger(openingSheets) || openingSheets < 0 || !Number.isInteger(reorderSheets) || reorderSheets < 0) throw new Error("Film stock quantities must be valid whole sheets.");
-      const { data, error } = await admin.from("film_stock_items").upsert({
+      const { data: existing, error: existingError } = await admin.from("film_stock_items").select("id").eq("film_size", filmSize).maybeSingle();
+      if (existingError) throw existingError;
+      if (existing) throw new Error("This film size already exists. Use Receipt to add packets; opening stock cannot be overwritten.");
+      const { data, error } = await admin.from("film_stock_items").insert({
         film_size: filmSize, sheets_per_packet: sheetsPerPacket, opening_sheets: openingSheets,
-        reorder_sheets: reorderSheets, is_active: true, notes: optionalText(body.notes, 500), updated_at: new Date().toISOString(),
-      }, { onConflict: "film_size" }).select("*").single();
+        reorder_sheets: reorderSheets, is_active: true, notes: optionalText(body.notes, 500),
+      }).select("*").single();
       if (error) throw error;
       return json({ success: true, item: data });
     }
