@@ -1152,6 +1152,23 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, reports: data ?? [] });
     }
 
+    if (action === "rt_report_review_update") {
+      const reportId = requiredText(body.report_id, "Report ID", 60);
+      const resultMap: Record<string, string> = {
+        "Pending Review": "Pending", "Accept": "Accepted", "Reject": "Rejected",
+        "Repair / Reshoot": "Review Required", "Not Interpretable": "Review Required",
+      };
+      const overallResult = resultMap[body.overall_result];
+      if (!overallResult) throw new Error("Invalid RT report review result.");
+      const qcRemarks = optionalText(body.qc_remarks, 2000);
+      const { data, error } = await admin.from("rt_reports").update({
+        overall_result: overallResult, qc_remarks: qcRemarks, updated_at: new Date().toISOString(),
+      }).eq("id", reportId).select("id,report_number,overall_result,qc_remarks,updated_at").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("RT Report not found.");
+      return json({ success: true, report: data });
+    }
+
     if (action === "rt_report_save") {
       const reportDate = validDate(requiredText(body.report_date, "Report date", 10), "Report Date", true)!;
       let reportNumber = optionalText(body.report_number, 80);
