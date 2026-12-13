@@ -48,7 +48,7 @@ Deno.serve(async (req: Request) => {
       if (eventError) continue;
       let response = "कृपया IN किंवा OUT असा मेसेज पाठवा.";
       try {
-        if (command !== "IN" && command !== "OUT" && command !== "LOCATION") throw new Error("Invalid command. Send IN or OUT 150, then share your WhatsApp location.");
+        if (command !== "IN" && command !== "OUT" && command !== "LOCATION" && command !== "BALANCE") throw new Error("Commands: IN, OUT 150, BALANCE किंवा WhatsApp Location share करा.");
         if (command === "OUT" && (exposureText == null || !/^\d+$/.test(exposureText) || !Number.isSafeInteger(totalExposures) || totalExposures < 0)) {
           throw new Error("OUT करण्यापूर्वी आजच्या Total No. of Exposures ची संख्या पाठवा. उदाहरण: OUT 150");
         }
@@ -59,7 +59,20 @@ Deno.serve(async (req: Request) => {
         const now = new Date();
         const today = localDate(now);
         const yesterday = localDate(new Date(now.getTime() - 24 * 60 * 60 * 1000));
-        if (command === "LOCATION") {
+        if (command === "BALANCE") {
+          const year = Number(today.slice(0, 4));
+          const month = Number(today.slice(5, 7));
+          const fyStart = month >= 4 ? year : year - 1;
+          const financialYear = String(fyStart) + "-" + String(fyStart + 1).slice(-2);
+          const { data: balances, error: balanceError } = await db.from("leave_balances").select("leave_type,opening_days,credited_days,used_days,adjusted_days").eq("employee_id", employee.id).eq("financial_year", financialYear);
+          if (balanceError) throw balanceError;
+          const { data: emergencyRows, error: emergencyError } = await db.from("leave_requests").select("total_days").eq("employee_id", employee.id).eq("leave_type", "Emergency").eq("status", "Approved").gte("start_date", String(fyStart) + "-04-01").lte("start_date", String(fyStart + 1) + "-03-31");
+          if (emergencyError) throw emergencyError;
+          const entitlement: Record<string, number> = { CL: 12, SL: 6, EL: 13 };
+          const available = (type: string) => { const row = (balances ?? []).find((b: any) => b.leave_type === type); if (!row) return entitlement[type]; return Number(row.opening_days ?? 0) + Number(row.credited_days ?? 0) + Number(row.adjusted_days ?? 0) - Number(row.used_days ?? 0); };
+          const emergencyUsed = (emergencyRows ?? []).reduce((sum: number, row: any) => sum + Number(row.total_days ?? 0), 0);
+          response = ["Leave Balance - " + employee.full_name + " (FY " + financialYear + ")", "CL: " + available("CL").toFixed(1) + " / 12", "SL: " + available("SL").toFixed(1) + " / 6", "EL: " + available("EL").toFixed(1) + " / 13", "Emergency Used: " + emergencyUsed.toFixed(1) + " day(s)"].join(String.fromCharCode(10));
+        } else if (command === "LOCATION") {
           const latitude = Number(m.location?.latitude);
           const longitude = Number(m.location?.longitude);
           if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
