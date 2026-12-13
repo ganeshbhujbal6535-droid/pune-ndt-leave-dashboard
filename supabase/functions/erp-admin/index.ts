@@ -286,12 +286,16 @@ Deno.serve(async (req: Request) => {
     if (action === "attendance_save") {
       const employeeId = requiredText(body.employee_id, "Employee ID", 60);
       const attendanceDate = requiredText(body.attendance_date, "Attendance date", 10);
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDate) ||
+          new Date(attendanceDate + "T00:00:00Z").toISOString().slice(0, 10) !== attendanceDate) {
+        throw new Error("Enter a valid Attendance Date.");
+      }
       const statuses = ["Present", "Absent", "Weekly Off", "Holiday", "Leave", "Half Day"];
       if (!statuses.includes(body.attendance_status)) throw new Error("Invalid attendance status.");
       const { data: employee, error: employeeError } = await admin.from("employees")
-        .select("id").eq("employee_code", employeeId).maybeSingle();
+        .select("id").eq("employee_code", employeeId).eq("is_active", true).maybeSingle();
       if (employeeError) throw employeeError;
-      if (!employee) throw new Error("Employee not found.");
+      if (!employee) throw new Error("Active employee not found.");
       const shiftId = optionalText(body.shift_id, 60);
       if (shiftId) {
         const { data: shift, error: shiftError } = await admin.from("attendance_shifts")
