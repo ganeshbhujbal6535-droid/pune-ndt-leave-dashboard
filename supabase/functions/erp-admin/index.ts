@@ -30,6 +30,25 @@ const optionalText = (value: unknown, max = 500) => {
 const employeeSelect =
   "id,employee_code,full_name,mobile,designation,joining_date,weekly_off,fixed_monthly_salary,bank_name,bank_account_last4,ifsc_code,is_active";
 
+const validDate = (value: unknown, label: string, required = false) => {
+  if (value == null || value === "") {
+    if (required) throw new Error(`${label} is required.`);
+    return null;
+  }
+  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value) ||
+      new Date(value + "T00:00:00Z").toISOString().slice(0, 10) !== value) {
+    throw new Error(`Enter a valid ${label}.`);
+  }
+  return value;
+};
+
+const optionalPositiveNumber = (value: unknown, label: string) => {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${label} must be greater than zero.`);
+  return n;
+};
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
@@ -993,6 +1012,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "rt_job_save") {
       const jobNumber = requiredText(body.job_number, "Job number", 60);
+      const plannedDate = validDate(body.planned_date, "Planned Date");
       const customerName = requiredText(body.customer_name, "Customer name", 160);
       const siteName = requiredText(body.site_name, "Site name", 160);
       const teamCodes = Array.isArray(body.team) ? [...new Set(body.team.map((v: unknown) => requiredText(v, "Team employee code", 30)))] : [];
@@ -1005,7 +1025,7 @@ Deno.serve(async (req: Request) => {
           throw new Error("Film quantity/reshoot quantity is invalid.");
         }
         return {
-          exposure_date: optionalText(f.exposure_date, 10), film_type: optionalText(f.film_type, 30),
+          exposure_date: validDate(f.exposure_date, "Film Exposure Date"), film_type: optionalText(f.film_type, 30),
           film_size: optionalText(f.film_size, 30), film_quantity: qty, technique: optionalText(f.technique, 30),
           report_reference: optionalText(f.report_reference, 80), reshoot_quantity: reshoot,
           reshoot_reason: optionalText(f.reshoot_reason, 240), remarks: optionalText(f.remarks, 500),
@@ -1027,7 +1047,7 @@ Deno.serve(async (req: Request) => {
         po_number: optionalText(body.po_number, 80), drawing_number: optionalText(body.drawing_number, 100),
         project_name: siteName, applicable_code: optionalText(body.applicable_code, 160),
         code_edition: optionalText(body.code_edition, 60), priority: ["Low","Normal","High","Urgent"].includes(body.priority) ? body.priority : "Normal",
-        planned_date: optionalText(body.planned_date, 10), shift_name: optionalText(body.shift_name, 30),
+        planned_date: plannedDate, shift_name: optionalText(body.shift_name, 30),
         status, vehicle: optionalText(body.vehicle, 40), supervisor_employee_id: supervisor?.id ?? null,
         seam_or_joint_details: optionalText(body.seam_or_joint_details, 500), notes,
       }).select("*").single();
@@ -1052,11 +1072,17 @@ Deno.serve(async (req: Request) => {
 
     if (action === "rt_report_save") {
       const reportNumber = requiredText(body.report_number, "Report number", 80);
-      const reportDate = requiredText(body.report_date, "Report date", 10);
+      const reportDate = validDate(requiredText(body.report_date, "Report date", 10), "Report Date", true)!;
       const customerName = requiredText(body.customer_name, "Customer name", 160);
       const siteName = optionalText(body.site_name, 160);
       const jointNumber = requiredText(body.joint_number, "Joint number", 100);
       const interpreter = requiredText(body.interpreter_name, "Interpreter name", 120);
+      const thickness = optionalPositiveNumber(body.thickness_mm, "Thickness");
+      const outsideDiameter = optionalPositiveNumber(body.outside_diameter_mm, "Outside diameter");
+      const sfd = optionalPositiveNumber(body.sfd_mm, "SFD");
+      const densityMin = optionalPositiveNumber(body.density_min, "Minimum density");
+      const densityMax = optionalPositiveNumber(body.density_max, "Maximum density");
+      if (densityMin !== null && densityMax !== null && densityMax < densityMin) throw new Error("Maximum density cannot be less than minimum density.");
       const films = Array.isArray(body.films) ? body.films : [];
       if (!films.length || films.length > 500) throw new Error("Add between 1 and 500 report films.");
       const { customer, site } = await resolveCustomerSite(customerName, siteName);
@@ -1090,15 +1116,15 @@ Deno.serve(async (req: Request) => {
         report_number: reportNumber, report_date: reportDate, job_id: jobId, customer_id: customer.id,
         site_id: site?.id ?? null, drawing_number: optionalText(body.drawing_number, 100),
         item_description: optionalText(body.item_description, 160), joint_number: jointNumber,
-        material: optionalText(body.material, 100), thickness_mm: body.thickness_mm ? Number(body.thickness_mm) : null,
-        outside_diameter_mm: body.outside_diameter_mm ? Number(body.outside_diameter_mm) : null,
+        material: optionalText(body.material, 100), thickness_mm: thickness,
+        outside_diameter_mm: outsideDiameter,
         applicable_code: optionalText(body.applicable_code, 160), code_edition: optionalText(body.code_edition, 60),
         acceptance_criteria: optionalText(body.acceptance_criteria, 160), technique: optionalText(body.technique, 40),
         source_type: optionalText(body.source_type, 40), source_activity: optionalText(body.source_activity, 40),
-        sfd_mm: body.sfd_mm ? Number(body.sfd_mm) : null, film_type: optionalText(body.film_type, 30),
+        sfd_mm: sfd, film_type: optionalText(body.film_type, 30),
         iqi_type: optionalText(body.iqi_type, 80), iqi_placement: optionalText(body.iqi_placement, 60),
-        density_min: body.density_min ? Number(body.density_min) : null,
-        density_max: body.density_max ? Number(body.density_max) : null,
+        density_min: densityMin,
+        density_max: densityMax,
         sensitivity: optionalText(body.sensitivity, 120), exposure_details: optionalText(body.exposure_details, 120),
         interpreter_name: interpreter, interpreter_qualification: optionalText(body.interpreter_qualification, 80),
         overall_result: resultMap[body.overall_result] ?? "Pending", qc_remarks: optionalText(body.qc_remarks, 2000),
