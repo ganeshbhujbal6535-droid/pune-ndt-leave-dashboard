@@ -1287,7 +1287,10 @@ Deno.serve(async (req: Request) => {
         jobId = job.id;
       }
       if ((transactionType === "Issue" || transactionType === "Return") && !employeeId) throw new Error("Select an employee for stock issue / return.");
-      if (transactionType === "Issue") {
+      if (transactionType === "Adjustment In" || transactionType === "Adjustment Out") {
+        if (!optionalText(body.remarks, 1000)) throw new Error("Stock adjustment reason / remarks are required.");
+      }
+      if (transactionType === "Issue" || transactionType === "Adjustment Out") {
         const { data: ledger, error } = await admin.from("stock_transactions").select("transaction_type,quantity").eq("item_id", item.id);
         if (error) throw error;
         const available = Number(item.opening_quantity) + (ledger ?? []).reduce((sum: number, row: any) => sum + (["Receipt","Return","Adjustment In"].includes(row.transaction_type) ? Number(row.quantity) : -Number(row.quantity)), 0);
