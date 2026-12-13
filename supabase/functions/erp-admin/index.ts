@@ -356,6 +356,15 @@ Deno.serve(async (req: Request) => {
         workedMinutes = grossMinutes - breakMinutes;
         overtimeMinutes = Math.max(0, workedMinutes - Math.round(minimumDutyHours * 60));
       }
+      for (const [lat, lon, accuracy] of [[body.check_in_latitude, body.check_in_longitude, body.check_in_accuracy_m], [body.check_out_latitude, body.check_out_longitude, body.check_out_accuracy_m]]) {
+        if (lat != null || lon != null || accuracy != null) {
+          if (!Number.isFinite(Number(lat)) || Number(lat) < -90 || Number(lat) > 90 ||
+              !Number.isFinite(Number(lon)) || Number(lon) < -180 || Number(lon) > 180 ||
+              !Number.isFinite(Number(accuracy)) || Number(accuracy) < 0) {
+            throw new Error("Invalid GPS coordinates or accuracy.");
+          }
+        }
+      }
       const record = {
         employee_id: employee.id,
         attendance_date: attendanceDate,
@@ -367,6 +376,8 @@ Deno.serve(async (req: Request) => {
         worked_minutes: workedMinutes,
         overtime_minutes: overtimeMinutes,
         total_exposures: totalExposures,
+        ...(body.check_in_latitude != null ? { check_in_latitude: Number(body.check_in_latitude), check_in_longitude: Number(body.check_in_longitude), check_in_accuracy_m: Number(body.check_in_accuracy_m), check_in_location_captured_at: optionalText(body.check_in_location_captured_at, 40) } : {}),
+        ...(body.check_out_latitude != null ? { check_out_latitude: Number(body.check_out_latitude), check_out_longitude: Number(body.check_out_longitude), check_out_accuracy_m: Number(body.check_out_accuracy_m), check_out_location_captured_at: optionalText(body.check_out_location_captured_at, 40) } : {}),
         remarks: optionalText(body.remarks, 500),
         entered_by: authData.user.id,
       };
