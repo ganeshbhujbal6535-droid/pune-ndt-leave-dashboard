@@ -790,7 +790,7 @@ function LeaveWorkspace({client}){
 
 
 function CompanySettingsWorkspace({client}){
- const blank={company_name:"Pune NDT Services",address:"",gstin:"",pan:"",state:"Maharashtra",currency:"INR",timezone:"Asia/Kolkata",financial_year_start_month:"4",default_gst_rate:"18",default_tds_rate:"0",attendance_ot_threshold_minutes:"720",language:"en"};
+ const blank={company_name:"Pune NDT Services",address:"",gstin:"",pan:"",state:"Maharashtra",currency:"INR",timezone:"Asia/Kolkata",financial_year_start_month:"4",default_gst_rate:"18",default_tds_rate:"0",attendance_ot_threshold_minutes:"720",attendance_full_day_hours:"8",attendance_half_day_hours:"4",attendance_in_grace_minutes:"15",attendance_out_grace_minutes:"15",language:"en"};
  const [form,setForm]=useState(blank),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
  useEffect(()=>{(async()=>{try{const d=await call("company_get");if(d.settings)setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,d.settings[k]??blank[k]])));}catch(e){setNotice("Company Settings लोड झाले नाही: "+e.message);}finally{setLoading(false);}})();},[client]);
@@ -807,6 +807,11 @@ function CompanySettingsWorkspace({client}){
  <label>Default TDS Rate (%)<input style={field} type="number" min="0" max="100" step="0.01" value={form.default_tds_rate} onChange={e=>change("default_tds_rate",e.target.value)}/></label>
  <label>Financial Year Starts<select style={field} value={form.financial_year_start_month} onChange={e=>change("financial_year_start_month",e.target.value)}>{["January","February","March","April","May","June","July","August","September","October","November","December"].map((m,i)=><option key={m} value={i+1}>{m}</option>)}</select></label>
  <label>OT Threshold (Minutes)<input style={field} type="number" min="0" max="1440" step="1" value={form.attendance_ot_threshold_minutes} onChange={e=>change("attendance_ot_threshold_minutes",e.target.value)}/></label>
+ <div style={{gridColumn:"1/-1",borderTop:"1px solid var(--border,#ddd)",paddingTop:12}}><h3 style={{margin:"0 0 6px"}}>Attendance Rules (Owner Adjustable)</h3><p className="muted" style={{margin:"0 0 10px"}}>कामाच्या तासांनुसार Attendance Status आपोआप ठरेल.</p></div>
+ <label>Full Day Minimum Hours<input style={field} type="number" min="0.25" max="24" step="0.25" value={form.attendance_full_day_hours} onChange={e=>change("attendance_full_day_hours",e.target.value)}/></label>
+ <label>Half Day Minimum Hours<input style={field} type="number" min="0" max="23.75" step="0.25" value={form.attendance_half_day_hours} onChange={e=>change("attendance_half_day_hours",e.target.value)}/></label>
+ <label>IN Grace Period (Minutes)<input style={field} type="number" min="0" max="240" step="1" value={form.attendance_in_grace_minutes} onChange={e=>change("attendance_in_grace_minutes",e.target.value)}/></label>
+ <label>OUT Grace Period (Minutes)<input style={field} type="number" min="0" max="240" step="1" value={form.attendance_out_grace_minutes} onChange={e=>change("attendance_out_grace_minutes",e.target.value)}/></label>
  <label>Currency<input style={field} value={form.currency} onChange={e=>change("currency",e.target.value.toUpperCase())}/></label>
  <label>Time Zone<input style={field} value={form.timezone} onChange={e=>change("timezone",e.target.value)}/></label>
  <label>Language<select style={field} value={form.language} onChange={e=>change("language",e.target.value)}><option value="en">English</option><option value="mr">मराठी</option><option value="en-mr">English + Marathi</option></select></label>
