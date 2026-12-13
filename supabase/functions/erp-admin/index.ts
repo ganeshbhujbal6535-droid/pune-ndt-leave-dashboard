@@ -1073,6 +1073,28 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, jobs: data ?? [] });
     }
 
+    if (action === "rt_job_details_update") {
+      const jobId = requiredText(body.job_id, "Job ID", 60);
+      const plannedDate = validDate(body.planned_date, "Planned Date");
+      const customerName = requiredText(body.customer_name, "Customer name", 160);
+      const siteName = requiredText(body.site_name, "Site name", 160);
+      const { customer, site } = await resolveCustomerSite(customerName, siteName, optionalText(body.site_address, 500));
+      const statusMap: Record<string, string> = { "Open": "Draft", "Draft": "Draft", "Scheduled": "Scheduled", "In Progress": "In Progress", "On Hold": "On Hold", "Completed": "Completed", "Cancelled": "Cancelled" };
+      const status = statusMap[body.status] ?? "Draft";
+      const notes = JSON.stringify({ po_date: optionalText(body.po_date, 10), l_seam_length: optionalText(body.l_seam_length, 80), c_seam_od: optionalText(body.c_seam_od, 80), remarks: optionalText(body.remarks, 2000) });
+      const { data, error } = await admin.from("rt_jobs").update({
+        customer_id: customer.id, site_id: site?.id ?? null, project_name: siteName,
+        po_number: optionalText(body.po_number, 80), drawing_number: optionalText(body.drawing_number, 100),
+        applicable_code: optionalText(body.applicable_code, 160), priority: ["Low","Normal","High","Urgent"].includes(body.priority) ? body.priority : "Normal",
+        planned_date: plannedDate, shift_name: optionalText(body.shift_name, 30), status,
+        vehicle: optionalText(body.vehicle, 40), seam_or_joint_details: optionalText(body.seam_or_joint_details, 500),
+        notes, updated_at: new Date().toISOString(),
+      }).eq("id", jobId).select("id,job_number,status,planned_date,updated_at").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("RT Job not found.");
+      return json({ success: true, job: data });
+    }
+
     if (action === "rt_job_status_update") {
       const jobNumber = requiredText(body.job_number, "Job number", 60);
       const allowed = ["Draft","Scheduled","In Progress","On Hold","Completed","Cancelled"];
