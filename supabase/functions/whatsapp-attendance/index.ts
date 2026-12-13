@@ -48,7 +48,7 @@ Deno.serve(async (req: Request) => {
       if (eventError) continue;
       let response = "कृपया IN किंवा OUT असा मेसेज पाठवा.";
       try {
-        if (command !== "IN" && command !== "OUT") throw new Error("Invalid command. Send IN or OUT 150.");
+        if (command !== "IN" && command !== "OUT" && command !== "LOCATION") throw new Error("Invalid command. Send IN or OUT 150, then share your WhatsApp location.");
         if (command === "OUT" && (exposureText == null || !/^\d+$/.test(exposureText) || !Number.isSafeInteger(totalExposures) || totalExposures < 0)) {
           throw new Error("OUT करण्यापूर्वी आजच्या Total No. of Exposures ची संख्या पाठवा. उदाहरण: OUT 150");
         }
@@ -59,7 +59,33 @@ Deno.serve(async (req: Request) => {
         const now = new Date();
         const today = localDate(now);
         const yesterday = localDate(new Date(now.getTime() - 24 * 60 * 60 * 1000));
-        if (command === "IN") {
+        if (command === "LOCATION") {
+          const latitude = Number(m.location?.latitude);
+          const longitude = Number(m.location?.longitude);
+          if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+            throw new Error("WhatsApp Location योग्य प्रकारे मिळाली नाही. कृपया पुन्हा Location Share करा.");
+          }
+          const { data: open, error: openErr } = await db.from("attendance_records")
+            .select("id,check_in_latitude").eq("employee_id", employee.id).is("check_out", null)
+            .in("attendance_date", [today, yesterday]).order("attendance_date", { ascending: false }).limit(1).maybeSingle();
+          if (openErr) throw openErr;
+          if (open) {
+            if (open.check_in_latitude != null) throw new Error("IN Location आधीच नोंदली आहे. OUT नंतर Location Share करा.");
+            const save = await db.from("attendance_records").update({check_in_latitude:latitude,check_in_longitude:longitude,check_in_location_captured_at:now.toISOString()}).eq("id",open.id);
+            if (save.error) throw save.error;
+            response = "IN Location नोंद झाली. OUT करताना OUT नंतर पुन्हा WhatsApp Location Share करा.";
+          } else {
+            const { data: closed, error: closedErr } = await db.from("attendance_records").select("id,check_out_latitude")
+              .eq("employee_id",employee.id).eq("attendance_date",today).not("check_out","is",null)
+              .order("check_out",{ascending:false}).limit(1).maybeSingle();
+            if (closedErr) throw closedErr;
+            if (!closed) throw new Error("आजची Attendance सापडली नाही. आधी IN पाठवा.");
+            if (closed.check_out_latitude != null) throw new Error("OUT Location आधीच नोंदली आहे.");
+            const save = await db.from("attendance_records").update({check_out_latitude:latitude,check_out_longitude:longitude,check_out_location_captured_at:now.toISOString()}).eq("id",closed.id);
+            if (save.error) throw save.error;
+            response = "OUT Location यशस्वीरीत्या नोंदली.";
+          }
+        } else if (command === "IN") {
           const { data: open, error: openErr } = await db.from("attendance_records").select("id").eq("employee_id", employee.id).is("check_out", null).in("attendance_date", [today, yesterday]).limit(1).maybeSingle();
           if (openErr) throw openErr;
           if (open) throw new Error("तुमची IN entry आधीच सुरू आहे. आधी OUT करा.");
