@@ -805,6 +805,35 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, document_number: data });
     }
 
+    if (action === "rt_dropdown_list") {
+      const { data, error } = await admin.from("rt_report_dropdown_options")
+        .select("id,field_key,option_value,is_active").order("field_key").order("option_value");
+      if (error) throw error;
+      return json({ success: true, options: data ?? [] });
+    }
+
+    if (action === "rt_dropdown_save") {
+      const fieldKey = requiredText(body.field_key, "Field key", 60);
+      if (!/^[a-z][a-z0-9_]{1,59}$/.test(fieldKey)) throw new Error("Invalid dropdown field key.");
+      const optionValue = requiredText(body.option_value, "Dropdown value", 160).trim();
+      const { data, error } = await admin.from("rt_report_dropdown_options")
+        .upsert({ field_key: fieldKey, option_value: optionValue, is_active: true },
+          { onConflict: "field_key,option_value" })
+        .select("id,field_key,option_value,is_active").single();
+      if (error) throw error;
+      return json({ success: true, option: data });
+    }
+
+    if (action === "rt_dropdown_status") {
+      const id = requiredText(body.id, "Dropdown option ID", 80);
+      if (typeof body.is_active !== "boolean") throw new Error("Dropdown status is required.");
+      const { data, error } = await admin.from("rt_report_dropdown_options")
+        .update({ is_active: body.is_active }).eq("id", id)
+        .select("id,field_key,option_value,is_active").single();
+      if (error) throw error;
+      return json({ success: true, option: data });
+    }
+
     if (action === "rt_report_next_number") {
       const reportDate = validDate(requiredText(body.report_date, "Report date", 10), "Report Date", true)!;
       const parsed = new Date(reportDate + "T00:00:00Z");
