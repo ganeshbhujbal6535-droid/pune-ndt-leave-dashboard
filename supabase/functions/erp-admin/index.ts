@@ -1105,6 +1105,105 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, job_number: data });
     }
 
+    if (action === "work_program_list") {
+      const [{ data: programs, error: programError }, { data: stock, error: stockError }, { data: movements, error: movementError }] = await Promise.all([
+        admin.from("work_programs").select("*,work_program_operators(employee_id,employees(employee_code,full_name)),work_program_film_lines(id,customer_id,film_size,planned_quantity,exposed_quantity,customers(customer_name))").order("program_date", { ascending: false }).limit(300),
+        admin.from("film_stock_items").select("*").eq("is_active", true).order("film_size"),
+        admin.from("film_stock_movements").select("film_stock_item_id,movement_type,quantity_sheets").limit(5000),
+      ]);
+      if (programError) throw programError;
+      if (stockError) throw stockError;
+      if (movementError) throw movementError;
+      const filmStock = (stock ?? []).map((item: any) => {
+        const balance = Number(item.opening_sheets) + (movements ?? []).filter((m: any) => m.film_stock_item_id === item.id)
+          .reduce((sum: number, m: any) => sum + (["Receipt","Adjustment In"].includes(m.movement_type) ? Number(m.quantity_sheets) : -Number(m.quantity_sheets)), 0);
+        return { ...item, available_sheets: balance, available_packets: Math.floor(balance / Number(item.sheets_per_packet)) };
+      });
+      return json({ success: true, programs: programs ?? [], film_stock: filmStock });
+    }
+
+    if (action === "film_stock_item_save") {
+      const filmSize = requiredText(body.film_size, "Film size", 40);
+      const sheetsPerPacket = Number(body.sheets_per_packet ?? 100);
+      const openingSheets = Number(body.opening_sheets ?? 0);
+      const reorderSheets = Number(body.reorder_sheets ?? 0);
+      if (!Number.isInteger(sheetsPerPacket) || sheetsPerPacket < 1 || !Number.isInteger(openingSheets) || openingSheets < 0 || !Number.isInteger(reorderSheets) || reorderSheets < 0) throw new Error("Film stock quantities must be valid whole sheets.");
+      const { data, error } = await admin.from("film_stock_items").upsert({
+        film_size: filmSize, sheets_per_packet: sheetsPerPacket, opening_sheets: openingSheets,
+        reorder_sheets: reorderSheets, is_active: true, notes: optionalText(body.notes, 500), updated_at: new Date().toISOString(),
+      }, { onConflict: "film_size" }).select("*").single();
+      if (error) throw error;
+      return json({ success: true, item: data });
+    }
+
+    if (action === "film_stock_receipt") {
+      const filmSize = requiredText(body.film_size, "Film size", 40);
+      const packets = Number(body.packets);
+      if (!Number.isInteger(packets) || packets < 1) throw new Error("Enter packet quantity as a positive whole number.");
+      const { data: item, error: itemError } = await admin.from("film_stock_items").select("id,sheets_per_packet").eq("film_size", filmSize).eq("is_active", true).maybeSingle();
+      if (itemError) throw itemError;
+      if (!item) throw new Error("Create this film size in Film Stock before receipt.");
+      const { data, error } = await admin.from("film_stock_movements").insert({
+        film_stock_item_id: item.id, movement_type: "Receipt", quantity_sheets: packets * Number(item.sheets_per_packet),
+        movement_date: validDate(body.movement_date, "Receipt Date", true), remarks: optionalText(body.remarks, 500), created_by: authData.user.id,
+      }).select("*").single();
+      if (error) throw error;
+      return json({ success: true, movement: data }, 201);
+    }
+
+    if (action === "work_program_save") {
+      const programDate = validDate(body.program_date, "Program Date", true)!;
+      const activity = requiredText(body.activity, "Activity", 160);
+      const equipmentSerial = requiredText(body.equipment_serial_number, "Equipment Serial Number", 100);
+      const operatorMode = body.operator_mode === "Single" ? "Single" : body.operator_mode === "Team" ? "Team" : null;
+      if (!operatorMode) throw new Error("Select Single Operator or Team.");
+      const operatorCodes = Array.isArray(body.operators) ? [...new Set(body.operators.map((v: unknown) => requiredText(v, "Operator", 30)))] : [];
+      if ((operatorMode === "Single" && operatorCodes.length !== 1) || (operatorMode === "Team" && operatorCodes.length < 2)) throw new Error("Operator count does not match Single / Team selection.");
+      const { data: operators, error: operatorError } = await admin.from("employees").select("id,employee_code").in("employee_code", operatorCodes).eq("is_active", true);
+      if (operatorError) throw operatorError;
+      if ((operators ?? []).length !== operatorCodes.length) throw new Error("Selected operator not found or inactive.");
+      const lines = Array.isArray(body.lines) ? body.lines : [];
+      if (!lines.length || lines.length > 100) throw new Error("Add at least one company and film-size line.");
+      const cleanLines = [];
+      for (const line of lines) {
+        const customerName = requiredText(line.customer_name, "Company name", 160);
+        const filmSize = requiredText(line.film_size, "Film size", 40);
+        const plannedQty = Number(line.planned_quantity);
+        if (!Number.isInteger(plannedQty) || plannedQty < 1) throw new Error("Planned film quantity must be a positive whole number.");
+        const exposedQty = Number(line.exposed_quantity ?? 0);
+        if (!Number.isInteger(exposedQty) || exposedQty < 0 || exposedQty > plannedQty) throw new Error("Exposed quantity must be between zero and planned quantity.");
+        const { data: customer, error: customerError } = await admin.from("customers").select("id,customer_name").ilike("customer_name", customerName).maybeSingle();
+        if (customerError) throw customerError;
+        if (!customer) throw new Error("Company not found in Customer Master: " + customerName);
+        cleanLines.push({ customer_id: customer.id, film_size: filmSize, planned_quantity: plannedQty, exposed_quantity: exposedQty });
+      }
+      const duplicateKeys = cleanLines.map((x: any) => x.customer_id + "|" + x.film_size);
+      if (new Set(duplicateKeys).size !== duplicateKeys.length) throw new Error("Duplicate Company + Film Size lines. Combine their quantities.");
+      let programNumber = optionalText(body.program_number, 60);
+      if (!programNumber) {
+        const { data: next, error } = await admin.rpc("erp_next_document_number", { p_document_type: "WORK_PROGRAM", p_year: Number(programDate.slice(0,4)) });
+        if (error) throw error;
+        programNumber = requiredText(next, "Generated Work Program Number", 60);
+      }
+      const { data: program, error: programError } = await admin.from("work_programs").insert({
+        program_number: programNumber, program_date: programDate, activity, equipment_serial_number: equipmentSerial,
+        operator_mode: operatorMode, status: "Assigned", remarks: optionalText(body.remarks, 2000), created_by: authData.user.id,
+      }).select("*").single();
+      if (programError) throw programError;
+      const { error: assignError } = await admin.from("work_program_operators").insert(operators!.map((x: any) => ({ work_program_id: program.id, employee_id: x.id })));
+      if (assignError) { await admin.from("work_programs").delete().eq("id", program.id); throw assignError; }
+      const { error: linesError } = await admin.from("work_program_film_lines").insert(cleanLines.map((x: any) => ({ ...x, work_program_id: program.id })));
+      if (linesError) { await admin.from("work_programs").delete().eq("id", program.id); throw linesError; }
+      return json({ success: true, program }, 201);
+    }
+
+    if (action === "work_program_complete") {
+      const programId = requiredText(body.program_id, "Work Program", 60);
+      const { data, error } = await admin.rpc("erp_complete_work_program", { p_program_id: programId, p_owner_id: authData.user.id });
+      if (error) throw error;
+      return json({ success: true, completion: data });
+    }
+
     if (action === "rt_job_list") {
       const { data, error } = await admin.from("rt_jobs")
         .select("*,customers(customer_name),customer_sites(site_name,address),rt_job_team(employee_id,team_role,employees(employee_code,full_name)),rt_film_entries(*)")
