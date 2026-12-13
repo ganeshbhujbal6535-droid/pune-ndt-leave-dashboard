@@ -1,3 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#102b46"/><title>Pune NDT Services | ERP</title></head>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#102b46"/><title>Pune NDT Services | ERP</title>
+<script>
+(function(){
+  function show(message){
+    var root=document.getElementById("root");
+    if(!root)return;
+    root.innerHTML="<main style='min-height:100vh;padding:24px;background:#f4f7fb;font:14px Arial;color:#172f46'><section style='max-width:720px;margin:40px auto;padding:24px;background:#fff;border:1px solid #e3e9ef;border-radius:12px'><h1>Pune NDT Services ERP</h1><h2>Application loading error</h2><p>Share this message with the ERP developer:</p><pre style='white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;background:#f6f7f9;border-radius:8px'></pre></section></main>";
+    root.querySelector("pre").textContent=String(message);
+  }
+  window.addEventListener("error",function(e){show(e.message+" | "+(e.filename||"")+" : "+(e.lineno||""));});
+  window.addEventListener("unhandledrejection",function(e){var r=e.reason;show(r&&(r.stack||r.message)||r);});
+})();
+</script></head>
 <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>
