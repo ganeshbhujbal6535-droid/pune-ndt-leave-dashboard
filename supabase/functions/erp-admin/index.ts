@@ -385,8 +385,15 @@ Deno.serve(async (req: Request) => {
     if (action === "attendance_approve") {
       const id = requiredText(body.id, "Attendance record ID", 60);
       const { data: existingAttendance, error: existingError } = await admin.from("attendance_records")
-        .select("overtime_minutes").eq("id", id).single();
+        .select("attendance_status,check_out,total_exposures,overtime_minutes").eq("id", id).single();
       if (existingError) throw existingError;
+      if (["Present", "Half Day"].includes(existingAttendance.attendance_status) && !existingAttendance.check_out) {
+        throw new Error("Attendance cannot be approved before OUT. Complete OUT and enter total exposures first.");
+      }
+      if (["Present", "Half Day"].includes(existingAttendance.attendance_status) &&
+          (!Number.isSafeInteger(Number(existingAttendance.total_exposures)) || Number(existingAttendance.total_exposures) < 0)) {
+        throw new Error("A valid total exposure count is required before attendance approval.");
+      }
       const requestedMinutes = Math.max(0, Math.floor(Number(body.approved_overtime_minutes) || 0));
       const approvedMinutes = Math.min(requestedMinutes, Math.max(0, Number(existingAttendance.overtime_minutes) || 0));
       const { data, error } = await admin.from("attendance_records").update({
