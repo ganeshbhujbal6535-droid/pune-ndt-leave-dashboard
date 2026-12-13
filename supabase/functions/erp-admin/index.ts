@@ -1128,6 +1128,12 @@ Deno.serve(async (req: Request) => {
           film_quantity: qty, technique: optionalText(f.technique, 30),
           report_reference: optionalText(f.report_reference, 80), reshoot_quantity: reshoot,
           reshoot_reason: optionalText(f.reshoot_reason, 240), remarks: optionalText(f.remarks, 500),
+        spot: optionalText(f.spot, 40), sensitivity: optionalText(f.sensitivity, 120),
+        diqi: f.diqi === "" || f.diqi == null ? null : Number(f.diqi),
+        density_min: f.density_min === "" || f.density_min == null ? null : Number(f.density_min),
+        density_max: f.density_max === "" || f.density_max == null ? null : Number(f.density_max),
+        observation: optionalText(f.observation, 160), film_size: optionalText(f.film_size, 40),
+        radiograph_identification: optionalText(f.radiograph_identification, 200),
         };
       });
       const { data, error } = await admin.rpc("erp_update_rt_job_team_films", {
@@ -1301,6 +1307,28 @@ Deno.serve(async (req: Request) => {
         sensitivity: optionalText(body.sensitivity, 120), exposure_details: optionalText(body.exposure_details, 120),
         interpreter_name: interpreter, interpreter_qualification: optionalText(body.interpreter_qualification, 80),
         overall_result: resultMap[body.overall_result] ?? "Pending", qc_remarks: optionalText(body.qc_remarks, 2000),
+        project_number: optionalText(body.project_number, 80), msn_number: optionalText(body.msn_number, 80),
+        tag_number: optionalText(body.tag_number, 80), item_number: optionalText(body.item_number, 80),
+        rt_procedure_number: optionalText(body.rt_procedure_number, 120),
+        welding_technique: optionalText(body.welding_technique, 60), extent_of_rt: optionalText(body.extent_of_rt, 40),
+        viewing_type: optionalText(body.viewing_type, 60), surface_condition: optionalText(body.surface_condition, 80),
+        walls_viewed: optionalText(body.walls_viewed, 40),
+        material_thickness_mm: optionalPositiveNumber(body.material_thickness_mm, "Material thickness"),
+        weld_thickness_mm: optionalPositiveNumber(body.weld_thickness_mm, "Weld thickness"),
+        weld_reinforcement_mm: optionalPositiveNumber(body.weld_reinforcement_mm, "Weld reinforcement"),
+        exposure_technique: optionalText(body.exposure_technique, 40), location_marker: optionalText(body.location_marker, 60),
+        backscatter: optionalText(body.backscatter, 60), wire_type: optionalText(body.wire_type, 80),
+        essential_wire: optionalText(body.essential_wire, 80), hole_type: optionalText(body.hole_type, 80),
+        essential_hole: optionalText(body.essential_hole, 80), no_of_exposures: optionalText(body.no_of_exposures, 80),
+        no_of_films_cassettes: body.no_of_films_cassettes == null || body.no_of_films_cassettes === "" ? null : Number(body.no_of_films_cassettes),
+        source_size_mm: optionalPositiveNumber(body.source_size_mm, "Source size"),
+        ofd_mm: optionalPositiveNumber(body.ofd_mm, "OFD"), sod_mm: optionalPositiveNumber(body.sod_mm, "SOD"),
+        lead_screen_front_back_mm: optionalPositiveNumber(body.lead_screen_front_back_mm, "Lead screen"),
+        material_specification: optionalText(body.material_specification, 160), welder_name_id: optionalText(body.welder_name_id, 120),
+        shooting_sketch: optionalText(body.shooting_sketch, 80), performed_by: optionalText(body.performed_by, 120),
+        performed_by_level: optionalText(body.performed_by_level, 80), reviewed_by: optionalText(body.reviewed_by, 120),
+        reviewed_by_level: optionalText(body.reviewed_by_level, 80), format_number: optionalText(body.format_number, 80),
+        format_revision: optionalText(body.format_revision, 30),
       }).select("*").single();
       if (reportError) throw reportError;
       const { data: savedFilms, error: reportFilmError } = await admin.from("rt_report_films")
