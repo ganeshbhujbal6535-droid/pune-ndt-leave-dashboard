@@ -325,6 +325,14 @@ Deno.serve(async (req: Request) => {
       }
       const checkIn = optionalText(body.check_in, 40);
       const checkOut = optionalText(body.check_out, 40);
+      const rawExposures = body.total_exposures;
+      if (body.attendance_status === "Present" || body.attendance_status === "Half Day") {
+        if (rawExposures == null || rawExposures === "" || !Number.isSafeInteger(Number(rawExposures)) || Number(rawExposures) < 0) {
+          throw new Error("Total No. of Exposures is mandatory before Check-out and must be a whole number.");
+        }
+      }
+      const totalExposures = rawExposures == null || rawExposures === "" ? 0 : Number(rawExposures);
+      if (!Number.isSafeInteger(totalExposures) || totalExposures < 0) throw new Error("Total No. of Exposures must be a non-negative whole number.");
       const breakMinutes = Math.max(0, Math.min(720, Math.floor(Number(body.break_minutes) || 0)));
       let minimumDutyHours = 12;
       if (shiftId) {
@@ -358,6 +366,7 @@ Deno.serve(async (req: Request) => {
         break_minutes: breakMinutes,
         worked_minutes: workedMinutes,
         overtime_minutes: overtimeMinutes,
+        total_exposures: totalExposures,
         remarks: optionalText(body.remarks, 500),
         entered_by: authData.user.id,
       };
