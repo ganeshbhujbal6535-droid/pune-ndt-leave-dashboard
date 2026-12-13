@@ -1326,7 +1326,7 @@ Deno.serve(async (req: Request) => {
         lead_screen_front_back_mm: optionalPositiveNumber(body.lead_screen_front_back_mm, "Lead screen"),
         material_specification: optionalText(body.material_specification, 160), welder_name_id: optionalText(body.welder_name_id, 120),
         shooting_sketch: optionalText(body.shooting_sketch, 80), performed_by: optionalText(body.performed_by, 120),
-        performed_by_level: optionalText(body.performed_by_level, 80), reviewed_by: optionalText(body.reviewed_by, 120),
+        performed_by_level: optionalText(body.performed_by_level, 80), reviewed_by_name: optionalText(body.reviewed_by_name, 120),
         reviewed_by_level: optionalText(body.reviewed_by_level, 80), format_number: optionalText(body.format_number, 80),
         format_revision: optionalText(body.format_revision, 30),
       }).select("*").single();
