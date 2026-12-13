@@ -1056,7 +1056,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "rt_job_next_number") {
-      const year = new Date().getFullYear();
+      const plannedDate = validDate(body.planned_date, "Planned Date", true)!;
+      const year = Number(plannedDate.slice(0, 4));
       const { data, error } = await admin.rpc("erp_next_document_number", {
         p_document_type: "RT_JOB", p_year: year,
       });
