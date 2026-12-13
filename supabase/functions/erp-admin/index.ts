@@ -1012,6 +1012,15 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, site: data });
     }
 
+    if (action === "rt_job_next_number") {
+      const year = new Date().getFullYear();
+      const { data, error } = await admin.rpc("erp_next_document_number", {
+        p_document_type: "RT_JOB", p_year: year,
+      });
+      if (error) throw error;
+      return json({ success: true, job_number: data });
+    }
+
     if (action === "rt_job_list") {
       const { data, error } = await admin.from("rt_jobs")
         .select("*,customers(customer_name),customer_sites(site_name,address),rt_job_team(employee_id,team_role,employees(employee_code,full_name)),rt_film_entries(*)")
@@ -1021,8 +1030,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "rt_job_save") {
-      const jobNumber = requiredText(body.job_number, "Job number", 60);
       const plannedDate = validDate(body.planned_date, "Planned Date");
+      let jobNumber = optionalText(body.job_number, 60);
+      if (!jobNumber) {
+        const { data: generatedNumber, error: sequenceError } = await admin.rpc("erp_next_document_number", {
+          p_document_type: "RT_JOB", p_year: Number(plannedDate.slice(0, 4)),
+        });
+        if (sequenceError) throw sequenceError;
+        jobNumber = requiredText(generatedNumber, "Generated Job number", 60);
+      }
       const customerName = requiredText(body.customer_name, "Customer name", 160);
       const siteName = requiredText(body.site_name, "Site name", 160);
       const teamCodes = Array.isArray(body.team) ? [...new Set(body.team.map((v: unknown) => requiredText(v, "Team employee code", 30)))] : [];
