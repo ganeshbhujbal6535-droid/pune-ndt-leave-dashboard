@@ -1154,14 +1154,16 @@ Deno.serve(async (req: Request) => {
       const item_name = requiredText(body.item_name, "Item name", 160);
       const category = requiredText(body.category, "Category", 80);
       const unit = requiredText(body.unit, "Unit", 30);
+      const expiryDate = validDate(body.expiry_date, "Expiry Date");
+      const calibrationDueDate = validDate(body.calibration_due_date, "Calibration Due Date");
       const opening_quantity = Number(body.opening_quantity ?? 0);
       const reorder_level = Number(body.reorder_level ?? 0);
       if (!Number.isFinite(opening_quantity) || opening_quantity < 0 || !Number.isFinite(reorder_level) || reorder_level < 0) throw new Error("Opening quantity and reorder level must be non-negative numbers.");
       const { data, error } = await admin.from("inventory_items").insert({
         item_code, item_name, category, unit, opening_quantity, reorder_level,
         storage_location: optionalText(body.storage_location, 120),
-        expiry_date: optionalText(body.expiry_date, 10),
-        calibration_due_date: optionalText(body.calibration_due_date, 10),
+        expiry_date: expiryDate,
+        calibration_due_date: calibrationDueDate,
         serial_number: optionalText(body.serial_number, 100),
         supplier_name: optionalText(body.supplier_name, 160),
         notes: optionalText(body.notes, 1000),
@@ -1173,7 +1175,7 @@ Deno.serve(async (req: Request) => {
         const { data: eq, error: eqError } = await admin.from("equipment_register").insert({
           equipment_code: item_code, equipment_name: item_name, category,
           serial_number: optionalText(body.serial_number, 100),
-          calibration_due_date: optionalText(body.calibration_due_date, 10),
+          calibration_due_date: calibrationDueDate,
           location: optionalText(body.storage_location, 120),
           status: "Available", remarks: optionalText(body.notes, 1000),
         }).select("*").single();
@@ -1189,7 +1191,7 @@ Deno.serve(async (req: Request) => {
       if (!["Receipt","Issue"].includes(transactionType)) throw new Error("Transaction type must be Receipt or Issue.");
       const quantity = Number(body.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0) throw new Error("Quantity must be greater than zero.");
-      const transactionDate = requiredText(body.transaction_date, "Transaction date", 10);
+      const transactionDate = validDate(body.transaction_date, "Transaction Date", true)!;
       const { data: item, error: itemError } = await admin.from("inventory_items").select("id,item_code,opening_quantity")
         .eq("item_code", itemCode).eq("is_active", true).single();
       if (itemError) throw itemError;
@@ -1230,6 +1232,12 @@ Deno.serve(async (req: Request) => {
       const equipment_name = requiredText(body.equipment_name, "Equipment name", 160);
       const category = requiredText(body.category, "Equipment category", 80);
       const status = ["Available","Assigned","Under Calibration","Under Repair","Retired"].includes(body.status) ? body.status : "Available";
+      const calibrationDate = validDate(body.calibration_date, "Calibration Date");
+      const calibrationDueDate = validDate(body.calibration_due_date, "Calibration Due Date");
+      const lastServiceDate = validDate(body.last_service_date, "Last Service Date");
+      const nextServiceDate = validDate(body.next_service_date, "Next Service Date");
+      if (calibrationDate && calibrationDueDate && calibrationDueDate < calibrationDate) throw new Error("Calibration due date cannot be before calibration date.");
+      if (lastServiceDate && nextServiceDate && nextServiceDate < lastServiceDate) throw new Error("Next service date cannot be before last service date.");
       let assigned_to = null;
       const employeeCode = optionalText(body.assigned_employee_code, 30);
       if (employeeCode) {
@@ -1241,10 +1249,10 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await admin.from("equipment_register").insert({
         equipment_code, equipment_name, category,
         serial_number: optionalText(body.serial_number, 100), make_model: optionalText(body.make_model, 120),
-        assigned_to, calibration_date: optionalText(body.calibration_date, 10),
-        calibration_due_date: optionalText(body.calibration_due_date, 10),
-        last_service_date: optionalText(body.last_service_date, 10),
-        next_service_date: optionalText(body.next_service_date, 10),
+        assigned_to, calibration_date: calibrationDate,
+        calibration_due_date: calibrationDueDate,
+        last_service_date: lastServiceDate,
+        next_service_date: nextServiceDate,
         status, location: optionalText(body.location, 120), remarks: optionalText(body.remarks, 1000),
       }).select("*").single();
       if (error) throw error;
