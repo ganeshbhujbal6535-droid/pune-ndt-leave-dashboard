@@ -5,6 +5,18 @@ const digits = (v: string) => v.replace(/\D/g, "").slice(-10);
 const localDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const minutes = (a: Date, b: Date) => Math.max(0, Math.round((b.getTime() - a.getTime()) / 60000));
 
+async function validMetaSignature(rawBody: string, signature: string, appSecret: string) {
+  if (!/^sha256=[a-f0-9]{64}$/i.test(signature)) return false;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(appSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody)));
+  const expected = "sha256=" + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
+  return mismatch === 0;
+}
+
 async function replyWhatsApp(to: string, text: string) {
   const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
   const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
@@ -27,7 +39,14 @@ Deno.serve(async (req: Request) => {
   }
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   try {
-    const payload = await req.json();
+    const appSecret = Deno.env.get("WHATSAPP_APP_SECRET");
+    if (!appSecret) return json({ received: false, error: "Webhook signature validation is not configured." }, 503);
+    const rawBody = await req.text();
+    const signature = req.headers.get("x-hub-signature-256") ?? "";
+    if (!(await validMetaSignature(rawBody, signature, appSecret))) {
+      return json({ received: false, error: "Invalid webhook signature." }, 401);
+    }
+    const payload = JSON.parse(rawBody);
     const messages = (payload?.entry ?? []).flatMap((e: any) => e.changes ?? []).flatMap((c: any) => c.value?.messages ?? []);
     const url = Deno.env.get("SUPABASE_URL");
     const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
