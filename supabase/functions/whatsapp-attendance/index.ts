@@ -44,7 +44,8 @@ Deno.serve(async (req: Request) => {
       if (!sender || !messageId) continue;
       const { data: prior } = await db.from("whatsapp_attendance_events").select("id").eq("whatsapp_message_id", messageId).maybeSingle();
       if (prior) continue;
-      const { data: event } = await db.from("whatsapp_attendance_events").insert({ sender_phone: sender, whatsapp_message_id: messageId, message_text: text, command, event_status: "Received" }).select("id").single();
+      const { data: event, error: eventError } = await db.from("whatsapp_attendance_events").insert({ sender_phone: sender, whatsapp_message_id: messageId, message_text: text, command, event_status: "Received" }).select("id").single();
+      if (eventError) continue;
       let response = "कृपया IN किंवा OUT असा मेसेज पाठवा.";
       try {
         if (command !== "IN" && command !== "OUT") throw new Error("Invalid command. Send IN or OUT 150.");
@@ -59,9 +60,12 @@ Deno.serve(async (req: Request) => {
         const today = localDate(now);
         const yesterday = localDate(new Date(now.getTime() - 24 * 60 * 60 * 1000));
         if (command === "IN") {
-          const { data: open } = await db.from("attendance_records").select("id").eq("employee_id", employee.id).is("check_out", null).in("attendance_date", [today, yesterday]).limit(1).maybeSingle();
+          const { data: open, error: openErr } = await db.from("attendance_records").select("id").eq("employee_id", employee.id).is("check_out", null).in("attendance_date", [today, yesterday]).limit(1).maybeSingle();
+          if (openErr) throw openErr;
           if (open) throw new Error("तुमची IN entry आधीच सुरू आहे. आधी OUT करा.");
-          const { data: existing } = await db.from("attendance_records").select("id").eq("employee_id", employee.id).eq("attendance_date", today).maybeSingle();
+          const { data: existing, error: existingErr } = await db.from("attendance_records").select("id,check_out").eq("employee_id", employee.id).eq("attendance_date", today).maybeSingle();
+          if (existingErr) throw existingErr;
+          if (existing?.check_out) throw new Error("आजची Attendance आधीच OUT करून बंद केली आहे. पुन्हा IN साठी Owner शी संपर्क करा.");
           const record = { employee_id: employee.id, attendance_date: today, attendance_status: "Present", check_in: now.toISOString(), check_out: null, break_minutes: 0, worked_minutes: 0, overtime_minutes: 0, approved_overtime_minutes: 0, remarks: "WhatsApp Live IN" };
           const write = existing ? await db.from("attendance_records").update(record).eq("id", existing.id).select("id").single() : await db.from("attendance_records").insert(record).select("id").single();
           if (write.error) throw write.error;
@@ -82,10 +86,10 @@ Deno.serve(async (req: Request) => {
           if (update.error) throw update.error;
           response = `OUT नोंद झाली: ${employee.full_name} | Exposures: ${totalExposures} | कामाचे तास: ${(worked / 60).toFixed(2)} | OT: ${(Math.max(0, worked - minimum) / 60).toFixed(2)} तास`;
         }
-        await db.from("whatsapp_attendance_events").update({ employee_id: employee.id, event_status: "Processed", processed_at: new Date().toISOString(), reply_text: response }).eq("id", event?.id);
+        await db.from("whatsapp_attendance_events").update({ employee_id: employee.id, event_status: "Processed", processed_at: new Date().toISOString(), reply_text: response }).eq("id", event.id);
       } catch (e) {
         response = e instanceof Error ? e.message : "Attendance नोंदवताना त्रुटी आली.";
-        await db.from("whatsapp_attendance_events").update({ event_status: "Rejected", error_message: response, reply_text: response }).eq("id", event?.id);
+        await db.from("whatsapp_attendance_events").update({ event_status: "Rejected", error_message: response, reply_text: response }).eq("id", event.id);
       }
       await replyWhatsApp(sender, response);
     }
