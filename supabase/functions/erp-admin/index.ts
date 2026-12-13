@@ -205,25 +205,17 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "leave_decide") {
-      const id=requiredText(body.id,"Leave request ID",60), status=requiredText(body.status,"Status",20);
-      if(!["Approved","Rejected"].includes(status)) throw new Error("Invalid leave decision.");
-      const {data:req,error:reqError}=await admin.from("leave_requests").select("*").eq("id",id).single();
-      if(reqError) throw reqError;
-      if(req.status!=="Pending") throw new Error("Only pending leave requests can be decided.");
-      if(status==="Approved" && req.leave_type!=="Emergency"){
-        const d=new Date(req.start_date+"T00:00:00Z"),fyStart=d.getUTCMonth()>=3?d.getUTCFullYear():d.getUTCFullYear()-1;
-        const fy=fyStart+"-"+String(fyStart+1).slice(-2);
-        const {data:bal,error:balError}=await admin.from("leave_balances").select("*").eq("employee_id",req.employee_id).eq("leave_type",req.leave_type).eq("financial_year",fy).maybeSingle();
-        if(balError) throw balError;
-        const entitlement=req.leave_type==="CL"?12:req.leave_type==="SL"?6:13;
-        const used=Number(bal?.used_days||0), opening=Number(bal?.opening_days||0), credited=Number(bal?.credited_days||0), adjusted=Number(bal?.adjusted_days||0);
-        if(opening+credited+adjusted-used<Number(req.total_days)) throw new Error("Insufficient leave balance.");
-        const {error:upError}=await admin.from("leave_balances").upsert({employee_id:req.employee_id,leave_type:req.leave_type,financial_year:fy,opening_days:bal?.opening_days??0,credited_days:bal?.credited_days??entitlement,used_days:used+Number(req.total_days),adjusted_days:bal?.adjusted_days??0,updated_at:new Date().toISOString()},{onConflict:"employee_id,leave_type,financial_year"});
-        if(upError) throw upError;
-      }
-      const {data,error}=await admin.from("leave_requests").update({status,approved_by:authData.user.id,approved_at:new Date().toISOString(),approval_remarks:optionalText(body.approval_remarks,1000),updated_at:new Date().toISOString()}).eq("id",id).eq("status","Pending").select("*").single();
-      if(error) throw error;
-      return json({success:true,request:data});
+      const id = requiredText(body.id, "Leave request ID", 60);
+      const status = requiredText(body.status, "Status", 20);
+      if (!["Approved", "Rejected"].includes(status)) throw new Error("Invalid leave decision.");
+      const { data, error } = await admin.rpc("erp_decide_leave_request", {
+        p_request_id: id,
+        p_status: status,
+        p_approved_by: authData.user.id,
+        p_approval_remarks: optionalText(body.approval_remarks, 1000),
+      });
+      if (error) throw error;
+      return json(data);
     }
 
     if (action === "shift_admin_list") {
