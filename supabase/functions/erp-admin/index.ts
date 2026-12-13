@@ -1197,6 +1197,27 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, program }, 201);
     }
 
+    if (action === "work_program_exposure_update") {
+      const programId = requiredText(body.program_id, "Work Program", 60);
+      const entries = Array.isArray(body.lines) ? body.lines : [];
+      if (!entries.length) throw new Error("No film exposure quantities received.");
+      const { data: program, error: programError } = await admin.from("work_programs").select("id,status").eq("id", programId).maybeSingle();
+      if (programError) throw programError;
+      if (!program || ["Completed","Cancelled"].includes(program.status)) throw new Error("Work Program is not editable.");
+      for (const entry of entries) {
+        const lineId = requiredText(entry.id, "Film line ID", 60);
+        const exposed = Number(entry.exposed_quantity);
+        if (!Number.isInteger(exposed) || exposed < 0) throw new Error("Exposed film quantity must be a whole number.");
+        const { data: line, error: lineError } = await admin.from("work_program_film_lines").select("id,planned_quantity").eq("id", lineId).eq("work_program_id", programId).maybeSingle();
+        if (lineError) throw lineError;
+        if (!line || exposed > Number(line.planned_quantity)) throw new Error("Exposed quantity cannot exceed planned quantity.");
+        const { error } = await admin.from("work_program_film_lines").update({ exposed_quantity: exposed, updated_at: new Date().toISOString() }).eq("id", lineId);
+        if (error) throw error;
+      }
+      await admin.from("work_programs").update({ status: "In Progress", updated_at: new Date().toISOString() }).eq("id", programId).eq("status", "Assigned");
+      return json({ success: true });
+    }
+
     if (action === "work_program_complete") {
       const programId = requiredText(body.program_id, "Work Program", 60);
       const { data, error } = await admin.rpc("erp_complete_work_program", { p_program_id: programId, p_owner_id: authData.user.id });
