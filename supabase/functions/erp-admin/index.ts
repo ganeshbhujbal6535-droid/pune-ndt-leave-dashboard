@@ -65,6 +65,30 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, service: "erp-admin", ownerAuthenticated: true });
     }
 
+
+    if (action === "company_save") {
+      const company_name=requiredText(body.company_name,"Company name",160);
+      const state=requiredText(body.state,"State",80);
+      const gstin=optionalText(body.gstin,15)?.toUpperCase()??null;
+      const pan=optionalText(body.pan,10)?.toUpperCase()??null;
+      if(gstin&&!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new Error("Invalid GSTIN format.");
+      if(pan&&!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new Error("Invalid PAN format.");
+      const gst=Number(body.default_gst_rate),tds=Number(body.default_tds_rate),fy=Number(body.financial_year_start_month),ot=Number(body.attendance_ot_threshold_minutes);
+      if(!Number.isFinite(gst)||gst<0||gst>100||!Number.isFinite(tds)||tds<0||tds>100) throw new Error("GST/TDS rate must be between 0 and 100.");
+      if(!Number.isInteger(fy)||fy<1||fy>12) throw new Error("Financial year start month must be 1 to 12.");
+      if(!Number.isInteger(ot)||ot<0||ot>1440) throw new Error("OT threshold must be 0 to 1440 minutes.");
+      const language=requiredText(body.language??"en","Language",10);
+      if(!["en","mr","en-mr"].includes(language)) throw new Error("Unsupported language.");
+      const payload={company_name,address:optionalText(body.address,2000),gstin,pan,state,currency:requiredText(body.currency??"INR","Currency",5).toUpperCase(),timezone:requiredText(body.timezone??"Asia/Kolkata","Time zone",60),financial_year_start_month:fy,default_gst_rate:gst,default_tds_rate:tds,attendance_ot_threshold_minutes:ot,language,updated_at:new Date().toISOString()};
+      const {data:existing,error:readError}=await admin.from("company_settings").select("id").limit(1).maybeSingle();
+      if(readError) throw readError;
+      const write=existing
+        ? await admin.from("company_settings").update(payload).eq("id",existing.id).select("*").single()
+        : await admin.from("company_settings").insert(payload).select("*").single();
+      if(write.error) throw write.error;
+      return json({success:true,settings:write.data});
+    }
+
     if (action === "company_get") {
       const { data, error } = await admin.from("company_settings").select("*").limit(1).maybeSingle();
       if (error) throw error;
