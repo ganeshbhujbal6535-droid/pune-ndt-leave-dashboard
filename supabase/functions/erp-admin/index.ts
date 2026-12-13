@@ -286,7 +286,7 @@ Deno.serve(async (req: Request) => {
     if (action === "attendance_save") {
       const employeeId = requiredText(body.employee_id, "Employee ID", 60);
       const attendanceDate = requiredText(body.attendance_date, "Attendance date", 10);
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDate) ||
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(attendanceDate) ||
           new Date(attendanceDate + "T00:00:00Z").toISOString().slice(0, 10) !== attendanceDate) {
         throw new Error("Enter a valid Attendance Date.");
       }
