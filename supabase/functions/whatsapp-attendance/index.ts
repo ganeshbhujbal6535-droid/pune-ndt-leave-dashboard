@@ -37,7 +37,9 @@ Deno.serve(async (req: Request) => {
     for (const m of messages) {
       const sender = String(m.from ?? "");
       const text = String(m.text?.body ?? "").trim();
-      const command = text.toUpperCase();
+      const command = text.toUpperCase().split(/\\s+/)[0];
+      const exposureText = command === "OUT" ? text.trim().split(/\\s+/)[1] : null;
+      const totalExposures = exposureText == null ? null : Number(exposureText);
       const messageId = String(m.id ?? "");
       if (!sender || !messageId) continue;
       const { data: prior } = await db.from("whatsapp_attendance_events").select("id").eq("whatsapp_message_id", messageId).maybeSingle();
@@ -45,7 +47,10 @@ Deno.serve(async (req: Request) => {
       const { data: event } = await db.from("whatsapp_attendance_events").insert({ sender_phone: sender, whatsapp_message_id: messageId, message_text: text, command, event_status: "Received" }).select("id").single();
       let response = "कृपया IN किंवा OUT असा मेसेज पाठवा.";
       try {
-        if (command !== "IN" && command !== "OUT") throw new Error("Invalid command. Send IN or OUT.");
+        if (command !== "IN" && command !== "OUT") throw new Error("Invalid command. Send IN or OUT 150.");
+        if (command === "OUT" && (exposureText == null || !/^\\d+$/.test(exposureText) || !Number.isSafeInteger(totalExposures) || totalExposures < 0)) {
+          throw new Error("OUT करण्यापूर्वी आजच्या Total No. of Exposures ची संख्या पाठवा. उदाहरण: OUT 150");
+        }
         const { data: employees, error: empErr } = await db.from("employees").select("id,employee_code,full_name,mobile,is_active").eq("is_active", true);
         if (empErr) throw empErr;
         const employee = (employees ?? []).find((e: any) => e.mobile && digits(e.mobile) === digits(sender));
@@ -73,9 +78,9 @@ Deno.serve(async (req: Request) => {
             const { data: shift } = await db.from("attendance_shifts").select("minimum_duty_hours").eq("id", open.shift_id).maybeSingle();
             if (shift) minimum = Number(shift.minimum_duty_hours) * 60;
           }
-          const update = await db.from("attendance_records").update({ check_out: now.toISOString(), worked_minutes: worked, overtime_minutes: Math.max(0, worked - minimum), remarks: "WhatsApp Live IN/OUT" }).eq("id", open.id);
+          const update = await db.from("attendance_records").update({ check_out: now.toISOString(), worked_minutes: worked, overtime_minutes: Math.max(0, worked - minimum), total_exposures: totalExposures, remarks: "WhatsApp Live IN/OUT" }).eq("id", open.id);
           if (update.error) throw update.error;
-          response = `OUT नोंद झाली: ${employee.full_name} | कामाचे तास: ${(worked / 60).toFixed(2)} | OT: ${(Math.max(0, worked - minimum) / 60).toFixed(2)} तास`;
+          response = `OUT नोंद झाली: ${employee.full_name} | Exposures: ${totalExposures} | कामाचे तास: ${(worked / 60).toFixed(2)} | OT: ${(Math.max(0, worked - minimum) / 60).toFixed(2)} तास`;
         }
         await db.from("whatsapp_attendance_events").update({ employee_id: employee.id, event_status: "Processed", processed_at: new Date().toISOString(), reply_text: response }).eq("id", event?.id);
       } catch (e) {
