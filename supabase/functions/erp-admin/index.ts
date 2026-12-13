@@ -1264,7 +1264,7 @@ Deno.serve(async (req: Request) => {
     if (action === "stock_transaction_save") {
       const itemCode = requiredText(body.item_code, "Item code", 40);
       const transactionType = requiredText(body.transaction_type, "Transaction type", 20);
-      if (!["Receipt","Issue"].includes(transactionType)) throw new Error("Transaction type must be Receipt or Issue.");
+      if (!["Receipt","Issue","Return"].includes(transactionType)) throw new Error("Transaction type must be Receipt, Issue or Return.");
       const quantity = Number(body.quantity);
       if (!Number.isFinite(quantity) || quantity <= 0) throw new Error("Quantity must be greater than zero.");
       const transactionDate = validDate(body.transaction_date, "Transaction Date", true)!;
@@ -1286,11 +1286,11 @@ Deno.serve(async (req: Request) => {
         if (!job) throw new Error("RT Job reference not found.");
         jobId = job.id;
       }
-      if (transactionType === "Issue" && !employeeId) throw new Error("Select an employee for stock issue.");
+      if ((transactionType === "Issue" || transactionType === "Return") && !employeeId) throw new Error("Select an employee for stock issue / return.");
       if (transactionType === "Issue") {
         const { data: ledger, error } = await admin.from("stock_transactions").select("transaction_type,quantity").eq("item_id", item.id);
         if (error) throw error;
-        const available = Number(item.opening_quantity) + (ledger ?? []).reduce((sum: number, row: any) => sum + (row.transaction_type === "Receipt" ? Number(row.quantity) : -Number(row.quantity)), 0);
+        const available = Number(item.opening_quantity) + (ledger ?? []).reduce((sum: number, row: any) => sum + (["Receipt","Return"].includes(row.transaction_type) ? Number(row.quantity) : -Number(row.quantity)), 0);
         if (quantity > available) throw new Error("Insufficient stock. Available quantity: " + available);
       }
       const { data, error } = await admin.from("stock_transactions").insert({
