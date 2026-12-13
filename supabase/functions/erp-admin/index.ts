@@ -115,6 +115,22 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, settings: data });
     }
 
+    if (action === "incentive_rules_get") {
+      const { data, error } = await admin.from("company_settings").select("incentive_single_threshold,incentive_single_rate,incentive_team_threshold,incentive_team_rate").limit(1).maybeSingle();
+      if (error) throw error;
+      return json({ success: true, rules: { single_threshold: data?.incentive_single_threshold ?? 1, single_rate: data?.incentive_single_rate ?? 10, team_threshold: data?.incentive_team_threshold ?? 60, team_rate: data?.incentive_team_rate ?? 7 } });
+    }
+    if (action === "incentive_rules_save") {
+      const st=Number(body.single_threshold), tt=Number(body.team_threshold), sr=Number(body.single_rate), tr=Number(body.team_rate);
+      if (![st,tt].every(n=>Number.isInteger(n)&&n>=0&&n<=100000)||![sr,tr].every(n=>Number.isFinite(n)&&n>=0&&n<=100000)) throw new Error("Owner quantity thresholds and rates must be valid non-negative values.");
+      const {data:existing,error:readError}=await admin.from("company_settings").select("id").limit(1).maybeSingle();
+      if(readError) throw readError;
+      const values={incentive_single_threshold:st,incentive_single_rate:sr,incentive_team_threshold:tt,incentive_team_rate:tr,updated_at:new Date().toISOString()};
+      const write=existing?await admin.from("company_settings").update(values).eq("id",existing.id).select("*").single():await admin.from("company_settings").insert(values).select("*").single();
+      if(write.error) throw write.error;
+      return json({success:true,rules:{single_threshold:write.data.incentive_single_threshold,single_rate:write.data.incentive_single_rate,team_threshold:write.data.incentive_team_threshold,team_rate:write.data.incentive_team_rate}});
+    }
+
     if (action === "employee_list") {
       const { data, error } = await admin.from("employees")
         .select(employeeSelect).order("employee_code");
@@ -441,8 +457,10 @@ Deno.serve(async (req: Request) => {
         .select("id,employee_code").in("employee_code", employeeCodes).eq("is_active", true);
       if (staffError) throw staffError;
       if ((staff ?? []).length !== teamSize) throw new Error("One or more selected employees are not active.");
-      const threshold = Number(body.threshold_films ?? (teamSize === 2 ? 60 : 0));
-      const rate = Number(body.rate_per_film ?? (teamSize === 2 ? 7 : 10));
+      const { data: incentiveRules, error: rulesError } = await admin.from("company_settings").select("incentive_single_threshold,incentive_single_rate,incentive_team_threshold,incentive_team_rate").limit(1).maybeSingle();
+      if (rulesError) throw rulesError;
+      const threshold = Number(body.threshold_films ?? (teamSize === 2 ? incentiveRules?.incentive_team_threshold ?? 60 : incentiveRules?.incentive_single_threshold ?? 1));
+      const rate = Number(body.rate_per_film ?? (teamSize === 2 ? incentiveRules?.incentive_team_rate ?? 7 : incentiveRules?.incentive_single_rate ?? 10));
       if (!Number.isInteger(threshold) || threshold < 0 || threshold > 100000 || !Number.isFinite(rate) || rate < 0 || rate > 100000) throw new Error("Owner-defined threshold and rate must be valid non-negative values.");
       const eligibleFilms = Math.max(0, filmQuantity - threshold);
       const amount = eligibleFilms * rate;
