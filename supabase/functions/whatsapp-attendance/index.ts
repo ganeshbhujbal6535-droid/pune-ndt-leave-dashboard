@@ -1,0 +1,91 @@
+import { createClient } from "npm:@supabase/supabase-js@2.90.1";
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const digits = (v: string) => v.replace(/\\D/g, "").slice(-10);
+const localDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const minutes = (a: Date, b: Date) => Math.max(0, Math.round((b.getTime() - a.getTime()) / 60000));
+
+async function replyWhatsApp(to: string, text: string) {
+  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
+  const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+  if (!token || !phoneId) return;
+  await fetch(`https://graph.facebook.com/v22.0/${phoneId}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: text } }),
+  });
+}
+
+Deno.serve(async (req: Request) => {
+  const verifyToken = Deno.env.get("WHATSAPP_VERIFY_TOKEN");
+  if (req.method === "GET") {
+    const u = new URL(req.url);
+    if (u.searchParams.get("hub.mode") === "subscribe" && verifyToken && u.searchParams.get("hub.verify_token") === verifyToken) {
+      return new Response(u.searchParams.get("hub.challenge") ?? "", { status: 200 });
+    }
+    return new Response("Forbidden", { status: 403 });
+  }
+  if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  try {
+    const payload = await req.json();
+    const messages = (payload?.entry ?? []).flatMap((e: any) => e.changes ?? []).flatMap((c: any) => c.value?.messages ?? []);
+    const url = Deno.env.get("SUPABASE_URL");
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    const key = keys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !key) return json({ received: true });
+    const db = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+    for (const m of messages) {
+      const sender = String(m.from ?? "");
+      const text = String(m.text?.body ?? "").trim();
+      const command = text.toUpperCase();
+      const messageId = String(m.id ?? "");
+      if (!sender || !messageId) continue;
+      const { data: prior } = await db.from("whatsapp_attendance_events").select("id").eq("whatsapp_message_id", messageId).maybeSingle();
+      if (prior) continue;
+      const { data: event } = await db.from("whatsapp_attendance_events").insert({ sender_phone: sender, whatsapp_message_id: messageId, message_text: text, command, event_status: "Received" }).select("id").single();
+      let response = "कृपया IN किंवा OUT असा मेसेज पाठवा.";
+      try {
+        if (command !== "IN" && command !== "OUT") throw new Error("Invalid command. Send IN or OUT.");
+        const { data: employees, error: empErr } = await db.from("employees").select("id,employee_code,full_name,mobile,is_active").eq("is_active", true);
+        if (empErr) throw empErr;
+        const employee = (employees ?? []).find((e: any) => e.mobile && digits(e.mobile) === digits(sender));
+        if (!employee) throw new Error("तुमचा WhatsApp नंबर Employee Master मध्ये नोंदलेला नाही. Owner शी संपर्क करा.");
+        const now = new Date();
+        const today = localDate(now);
+        const yesterday = localDate(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+        if (command === "IN") {
+          const { data: open } = await db.from("attendance_records").select("id").eq("employee_id", employee.id).is("check_out", null).in("attendance_date", [today, yesterday]).limit(1).maybeSingle();
+          if (open) throw new Error("तुमची IN entry आधीच सुरू आहे. आधी OUT करा.");
+          const { data: existing } = await db.from("attendance_records").select("id").eq("employee_id", employee.id).eq("attendance_date", today).maybeSingle();
+          const record = { employee_id: employee.id, attendance_date: today, attendance_status: "Present", check_in: now.toISOString(), check_out: null, break_minutes: 0, worked_minutes: 0, overtime_minutes: 0, approved_overtime_minutes: 0, remarks: "WhatsApp Live IN" };
+          const write = existing ? await db.from("attendance_records").update(record).eq("id", existing.id).select("id").single() : await db.from("attendance_records").insert(record).select("id").single();
+          if (write.error) throw write.error;
+          response = `IN नोंद झाली: ${employee.full_name} | ${now.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })}`;
+        } else {
+          const { data: open, error: openErr } = await db.from("attendance_records").select("id,attendance_date,check_in,shift_id").eq("employee_id", employee.id).is("check_out", null).in("attendance_date", [today, yesterday]).order("attendance_date", { ascending: false }).limit(1).maybeSingle();
+          if (openErr) throw openErr;
+          if (!open?.check_in) throw new Error("आजची IN entry सापडली नाही. आधी IN पाठवा.");
+          const checkIn = new Date(open.check_in);
+          const worked = minutes(checkIn, now);
+          if (worked <= 0 || worked > 24 * 60) throw new Error("IN/OUT वेळ तपासा; 24 तासांपेक्षा जास्त वेळ नोंदवता येत नाही.");
+          let minimum = 720;
+          if (open.shift_id) {
+            const { data: shift } = await db.from("attendance_shifts").select("minimum_duty_hours").eq("id", open.shift_id).maybeSingle();
+            if (shift) minimum = Number(shift.minimum_duty_hours) * 60;
+          }
+          const update = await db.from("attendance_records").update({ check_out: now.toISOString(), worked_minutes: worked, overtime_minutes: Math.max(0, worked - minimum), remarks: "WhatsApp Live IN/OUT" }).eq("id", open.id);
+          if (update.error) throw update.error;
+          response = `OUT नोंद झाली: ${employee.full_name} | कामाचे तास: ${(worked / 60).toFixed(2)} | OT: ${(Math.max(0, worked - minimum) / 60).toFixed(2)} तास`;
+        }
+        await db.from("whatsapp_attendance_events").update({ employee_id: employee.id, event_status: "Processed", processed_at: new Date().toISOString(), reply_text: response }).eq("id", event?.id);
+      } catch (e) {
+        response = e instanceof Error ? e.message : "Attendance नोंदवताना त्रुटी आली.";
+        await db.from("whatsapp_attendance_events").update({ event_status: "Rejected", error_message: response, reply_text: response }).eq("id", event?.id);
+      }
+      await replyWhatsApp(sender, response);
+    }
+    return json({ received: true });
+  } catch (_e) {
+    return json({ received: true });
+  }
+});
