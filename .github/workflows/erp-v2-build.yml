@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - erp-v2-foundation
+      - rt-report-dynamic-fields
   pull_request:
     branches:
       - main
