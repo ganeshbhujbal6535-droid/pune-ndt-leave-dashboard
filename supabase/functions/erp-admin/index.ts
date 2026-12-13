@@ -757,6 +757,66 @@ Deno.serve(async (req: Request) => {
       return { customer, site };
     };
 
+    if (action === "invoice_issue") {
+      const invoiceId = requiredText(body.invoice_id, "Invoice ID", 80);
+      const { data: invoice, error: invoiceError } = await admin.from("invoice_documents")
+        .select("id,document_type,status,document_number").eq("id", invoiceId).maybeSingle();
+      if (invoiceError) throw invoiceError;
+      if (!invoice) throw new Error("Invoice not found.");
+      if (invoice.document_type !== "Tax Invoice") throw new Error("Only Tax Invoices can be issued.");
+      if (invoice.status !== "Draft") throw new Error("Only Draft Tax Invoices can be issued.");
+      const { data, error } = await admin.from("invoice_documents")
+        .update({ status: "Issued", updated_at: new Date().toISOString() })
+        .eq("id", invoiceId).eq("status", "Draft").select("*").single();
+      if (error) throw error;
+      return json({ success: true, invoice: data });
+    }
+
+    if (action === "customer_ledger") {
+      const [customersRes, invoicesRes, receiptsRes] = await Promise.all([
+        admin.from("customers").select("id,customer_code,customer_name,state").eq("is_active", true).order("customer_name"),
+        admin.from("invoice_documents").select("*,customers(id,customer_code,customer_name)").eq("document_type", "Tax Invoice").order("document_date", { ascending: false }).limit(3000),
+        admin.from("customer_payment_receipts").select("*,invoice_documents(document_number,customer_id,customers(customer_name))").order("payment_date", { ascending: false }).limit(3000)
+      ]);
+      for (const result of [customersRes, invoicesRes, receiptsRes]) if (result.error) throw result.error;
+      const today = new Date();
+      const invoices = invoicesRes.data ?? [];
+      const customers = (customersRes.data ?? []).map((customer: any) => {
+        const own = invoices.filter((x: any) => x.customer_id === customer.id && ["Issued", "Partially Paid", "Paid"].includes(x.status));
+        const outstanding = own.filter((x: any) => Number(x.balance_amount) > 0);
+        const aging = { current: 0, days_1_30: 0, days_31_60: 0, days_61_90: 0, over_90: 0 };
+        for (const inv of outstanding) {
+          const dueDate = new Date((inv.due_date || inv.document_date) + "T00:00:00Z");
+          const age = Math.max(0, Math.floor((Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - dueDate.getTime()) / 86400000));
+          const key = age <= 0 ? "current" : age <= 30 ? "days_1_30" : age <= 60 ? "days_31_60" : age <= 90 ? "days_61_90" : "over_90";
+          aging[key] += Number(inv.balance_amount || 0);
+        }
+        const invoiced = own.reduce((n: number, x: any) => n + Number(x.total_amount || 0), 0);
+        const received = own.reduce((n: number, x: any) => n + Number(x.received_amount || 0), 0);
+        const due = own.reduce((n: number, x: any) => n + Number(x.balance_amount || 0), 0);
+        return { ...customer, invoice_count: own.length, invoiced_amount: invoiced, received_amount: received,
+          outstanding_amount: due, aging, job_cost_total: 0, estimated_customer_contribution: invoiced };
+      });
+      return json({ success: true, customers, invoices, receipts: receiptsRes.data ?? [] });
+    }
+
+    if (action === "customer_payment_save") {
+      const invoiceId = requiredText(body.invoice_id, "Invoice ID", 80);
+      const paymentDate = requiredText(body.payment_date, "Payment date", 10);
+      const mode = requiredText(body.payment_mode, "Payment mode", 40);
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error("Receipt amount must be greater than zero.");
+      const receiptNumber = "PNS/RCPT/" + paymentDate.slice(0, 4) + "/" + crypto.randomUUID().slice(0, 8).toUpperCase();
+      const { data, error } = await admin.rpc("record_customer_payment", {
+        p_invoice_id: invoiceId, p_receipt_number: receiptNumber, p_payment_date: paymentDate,
+        p_payment_mode: mode, p_amount: amount,
+        p_reference_number: optionalText(body.reference_number, 100),
+        p_notes: optionalText(body.notes, 1000), p_entered_by: authData.user.id
+      });
+      if (error) throw error;
+      return json({ success: true, allocation: data });
+    }
+
     if (action === "customer_list") {
       const { data, error } = await admin.from("customers")
         .select("*,customer_sites(*)").order("customer_name").limit(1000);
