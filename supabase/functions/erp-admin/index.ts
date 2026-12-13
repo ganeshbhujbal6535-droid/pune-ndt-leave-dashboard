@@ -443,7 +443,6 @@ Deno.serve(async (req: Request) => {
       if ((staff ?? []).length !== teamSize) throw new Error("One or more selected employees are not active.");
       const threshold = Number(body.threshold_films ?? (teamSize === 2 ? 60 : 0));
       const rate = Number(body.rate_per_film ?? (teamSize === 2 ? 7 : 10));
-      const quality = requiredText(body.quality_grade ?? "Standard", "Quality", 40);
       if (!Number.isInteger(threshold) || threshold < 0 || threshold > 100000 || !Number.isFinite(rate) || rate < 0 || rate > 100000) throw new Error("Owner-defined threshold and rate must be valid non-negative values.");
       const eligibleFilms = Math.max(0, filmQuantity - threshold);
       const amount = eligibleFilms * rate;
@@ -458,7 +457,6 @@ Deno.serve(async (req: Request) => {
         film_quantity: filmQuantity,
         eligible_film_quantity: eligibleFilms,
         rate_per_film: rate,
-        quality_grade: quality,
         threshold_films: threshold,
         incentive_amount: amount,
         approval_status: "Draft",
