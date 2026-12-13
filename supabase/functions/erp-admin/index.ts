@@ -643,6 +643,101 @@ Deno.serve(async (req: Request) => {
       } }, 201);
     }
 
+    if (action === "invoice_issue") {
+      const invoiceId = requiredText(body.invoice_id, "Invoice ID", 60);
+      const { data: invoice, error: invoiceError } = await admin.from("invoice_documents")
+        .select("id,document_type,status,document_number").eq("id", invoiceId).maybeSingle();
+      if (invoiceError) throw invoiceError;
+      if (!invoice) throw new Error("Invoice not found.");
+      if (invoice.document_type !== "Tax Invoice") throw new Error("Only Tax Invoices can be issued.");
+      if (invoice.status !== "Draft") throw new Error("Only Draft Tax Invoices can be issued.");
+      const { data, error } = await admin.from("invoice_documents").update({
+        status: "Issued", updated_at: new Date().toISOString(),
+      }).eq("id", invoiceId).eq("status", "Draft").select("*").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("Invoice status changed. Refresh the register and try again.");
+      return json({ success: true, invoice: data });
+    }
+
+    if (action === "customer_payment_save") {
+      const invoiceId = requiredText(body.invoice_id, "Invoice ID", 60);
+      const amount = Number(body.amount);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000000) {
+        throw new Error("Receipt amount must be a valid positive amount.");
+      }
+      const paymentDate = requiredText(body.payment_date, "Payment date", 10);
+      const paymentMode = requiredText(body.payment_mode, "Payment mode", 30);
+      const allowedModes = ["Bank Transfer", "NEFT", "RTGS", "UPI", "Cheque", "Cash", "Other"];
+      if (!allowedModes.includes(paymentMode)) throw new Error("Invalid payment mode.");
+      const receiptNumber = "PNS/RCPT/" + paymentDate.slice(0, 7).replace("-", "") + "/" +
+        crypto.randomUUID().slice(0, 8).toUpperCase();
+      const { data, error } = await admin.rpc("record_customer_payment", {
+        p_invoice_id: invoiceId,
+        p_receipt_number: receiptNumber,
+        p_payment_date: paymentDate,
+        p_payment_mode: paymentMode,
+        p_amount: amount,
+        p_reference_number: optionalText(body.reference_number, 100),
+        p_notes: optionalText(body.notes, 1000),
+        p_entered_by: authData.user.id,
+      });
+      if (error) throw error;
+      return json({ success: true, allocation: data }, 201);
+    }
+
+    if (action === "customer_ledger") {
+      const [customersRes, invoicesRes, receiptsRes, costsRes] = await Promise.all([
+        admin.from("customers").select("id,customer_code,customer_name,gstin,state,is_active").order("customer_name"),
+        admin.from("invoice_documents")
+          .select("id,document_type,document_number,document_date,due_date,subtotal,cgst_amount,sgst_amount,igst_amount,tds_amount,total_amount,received_amount,balance_amount,status,customers(id,customer_name,customer_code)")
+          .order("document_date", { ascending: false }).limit(3000),
+        admin.from("customer_payment_receipts")
+          .select("id,receipt_number,invoice_id,payment_date,payment_mode,amount,reference_number,notes,created_at")
+          .order("payment_date", { ascending: false }).limit(3000),
+        admin.from("rt_job_cost_entries")
+          .select("amount,entry_type,rt_jobs(customers(id))").limit(5000),
+      ]);
+      for (const result of [customersRes, invoicesRes, receiptsRes, costsRes]) {
+        if (result.error) throw result.error;
+      }
+      const invoices = invoicesRes.data ?? [];
+      const receipts = receiptsRes.data ?? [];
+      const costByCustomer = new Map<string, number>();
+      for (const row of costsRes.data ?? []) {
+        const job = Array.isArray(row.rt_jobs) ? row.rt_jobs[0] : row.rt_jobs;
+        const customer = Array.isArray(job?.customers) ? job.customers[0] : job?.customers;
+        if (customer?.id && row.entry_type === "Cost") {
+          costByCustomer.set(customer.id, (costByCustomer.get(customer.id) ?? 0) + Number(row.amount ?? 0));
+        }
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const customers = (customersRes.data ?? []).map((customer) => {
+        const ownInvoices = invoices.filter((x) => {
+          const c = Array.isArray(x.customers) ? x.customers[0] : x.customers;
+          return c?.id === customer.id;
+        });
+        const outstandingInvoices = ownInvoices.filter((x) =>
+          ["Issued", "Partially Paid"].includes(x.status) && Number(x.balance_amount) > 0);
+        const aging = { current: 0, days_1_30: 0, days_31_60: 0, days_61_90: 0, over_90: 0 };
+        for (const invoice of outstandingInvoices) {
+          const due = invoice.due_date || invoice.document_date;
+          const days = Math.max(0, Math.floor((Date.parse(today + "T00:00:00Z") - Date.parse(due + "T00:00:00Z")) / 86400000));
+          const key = days === 0 ? "current" : days <= 30 ? "days_1_30" :
+            days <= 60 ? "days_31_60" : days <= 90 ? "days_61_90" : "over_90";
+          aging[key] += Number(invoice.balance_amount || 0);
+        }
+        const invoiced = ownInvoices.filter(x => x.document_type === "Tax Invoice" && x.status !== "Draft");
+        const invoicedAmount = invoiced.reduce((n,x)=>n+Number(x.total_amount||0),0);
+        const receivedAmount = invoiced.reduce((n,x)=>n+Number(x.received_amount||0),0);
+        const outstandingAmount = outstandingInvoices.reduce((n,x)=>n+Number(x.balance_amount||0),0);
+        const jobCostTotal = costByCustomer.get(customer.id) ?? 0;
+        return { ...customer, invoice_count: invoiced.length, invoiced_amount: invoicedAmount,
+          received_amount: receivedAmount, outstanding_amount: outstandingAmount, aging,
+          job_cost_total: jobCostTotal, estimated_customer_contribution: invoicedAmount - jobCostTotal };
+      });
+      return json({ success: true, customers, invoices, receipts });
+    }
+
     if (action === "invoice_list") {
       const { data, error } = await admin.from("invoice_documents")
         .select("*,customers(customer_code,customer_name,gstin),invoice_items(*)")
