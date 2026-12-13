@@ -1095,6 +1095,40 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, job: data });
     }
 
+    if (action === "rt_job_team_films_update") {
+      const jobId = requiredText(body.job_id, "Job ID", 60);
+      const teamCodes = Array.isArray(body.team) ? [...new Set(body.team.map((v: unknown) => requiredText(v, "Team employee code", 30)))] : [];
+      if (!teamCodes.length || teamCodes.length > 30) throw new Error("Select between 1 and 30 team members.");
+      const { data: teamRows, error: teamError } = await admin.from("employees")
+        .select("id,employee_code").in("employee_code", teamCodes).eq("is_active", true);
+      if (teamError) throw teamError;
+      if ((teamRows ?? []).length !== teamCodes.length) throw new Error("One or more team members are inactive or not found.");
+      const supervisorCode = optionalText(body.supervisor_employee_code, 30);
+      const supervisor = supervisorCode ? teamRows!.find((x: any) => x.employee_code === supervisorCode) : null;
+      if (supervisorCode && !supervisor) throw new Error("Supervisor must be selected from the assigned team.");
+      const films = Array.isArray(body.films) ? body.films : [];
+      if (!films.length || films.length > 200) throw new Error("Add between 1 and 200 film entries.");
+      const cleanFilms = films.map((f: any) => {
+        const qty = Number(f.quantity), reshoot = Number(f.reshoot_quantity ?? 0);
+        if (!Number.isInteger(qty) || qty < 1 || !Number.isInteger(reshoot) || reshoot < 0 || reshoot > qty) throw new Error("Film quantity / reshoot quantity is invalid.");
+        return {
+          exposure_date: validDate(f.exposure_date, "Film Exposure Date"),
+          film_type: optionalText(f.film_type, 30), film_size: optionalText(f.film_size, 30),
+          film_quantity: qty, technique: optionalText(f.technique, 30),
+          report_reference: optionalText(f.report_reference, 80), reshoot_quantity: reshoot,
+          reshoot_reason: optionalText(f.reshoot_reason, 240), remarks: optionalText(f.remarks, 500),
+        };
+      });
+      const { data, error } = await admin.rpc("erp_update_rt_job_team_films", {
+        p_job_id: jobId,
+        p_team: teamRows!.map((x: any) => ({ employee_id: x.id })),
+        p_films: cleanFilms,
+        p_supervisor_employee_id: supervisor?.id ?? null,
+      });
+      if (error) throw error;
+      return json({ success: true, update: data });
+    }
+
     if (action === "rt_job_status_update") {
       const jobNumber = requiredText(body.job_number, "Job number", 60);
       const allowed = ["Draft","Scheduled","In Progress","On Hold","Completed","Cancelled"];
