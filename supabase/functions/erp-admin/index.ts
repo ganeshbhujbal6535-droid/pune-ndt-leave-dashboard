@@ -354,7 +354,7 @@ Deno.serve(async (req: Request) => {
       const exposures=Number(body.total_exposures);
       if(!Number.isSafeInteger(exposures)||exposures<0)throw new Error("Total No. of Exposures is mandatory before Check-out.");
       const breakMinutes=Math.max(0,Math.min(720,Math.floor(Number(body.break_minutes)||0)));
-      const {data:existing,error:readError}=await admin.from("attendance_records").select("*,attendance_shifts(start_time,end_time,is_night_shift)").eq("id",id).single();
+      const {data:existing,error:readError}=await admin.from("attendance_records").select("*,attendance_shifts(start_time,end_time,is_night_shift,minimum_duty_hours)").eq("id",id).single();
       if(readError)throw readError;
       if(existing.check_out)throw new Error("This employee has already checked out.");
       const inMs=Date.parse(existing.check_in);if(!Number.isFinite(inMs)||outMs<=inMs)throw new Error("Check-out must be later than Check-in.");
@@ -373,7 +373,7 @@ Deno.serve(async (req: Request) => {
         const early=Math.floor((end.getTime()-outMs)/60000);
         earlyMinutes=Math.max(0,early-Number(rules?.attendance_out_grace_minutes??15));
       }
-      const update={check_out:checkOut,break_minutes:breakMinutes,worked_minutes:worked,total_exposures:exposures,attendance_status:status,early_departure_minutes:earlyMinutes,overtime_minutes:Math.max(0,worked-Math.round(Number(existing.attendance_shifts?.minimum_duty_hours??8)*60)),...(body.check_out_latitude!=null?{check_out_latitude:Number(body.check_out_latitude),check_out_longitude:Number(body.check_out_longitude),check_out_accuracy_m:Number(body.check_out_accuracy_m),check_out_location_captured_at:optionalText(body.check_out_location_captured_at,40)}:{})};
+      const update={check_out:checkOut,break_minutes:breakMinutes,worked_minutes:worked,total_exposures:exposures,attendance_status:status,early_departure_minutes:earlyMinutes,overtime_minutes:Math.max(0,worked-Math.round(Number((Array.isArray(existing.attendance_shifts)?existing.attendance_shifts[0]:existing.attendance_shifts)?.minimum_duty_hours??8)*60)),...(body.check_out_latitude!=null?{check_out_latitude:Number(body.check_out_latitude),check_out_longitude:Number(body.check_out_longitude),check_out_accuracy_m:Number(body.check_out_accuracy_m),check_out_location_captured_at:optionalText(body.check_out_location_captured_at,40)}:{})};
       const write=await admin.from("attendance_records").update(update).eq("id",id).is("check_out",null).select("*").single();
       if(write.error)throw write.error;
       return json({success:true,attendance:write.data,attendance_status:status,early_departure_minutes:earlyMinutes});
