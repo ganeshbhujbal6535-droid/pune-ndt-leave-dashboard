@@ -37,8 +37,8 @@ Deno.serve(async (req: Request) => {
     for (const m of messages) {
       const sender = String(m.from ?? "");
       const text = String(m.text?.body ?? "").trim();
-      const command = text.toUpperCase().split(/\\s+/)[0];
-      const exposureText = command === "OUT" ? text.trim().split(/\\s+/)[1] : null;
+      const command = text.toUpperCase().split(/\s+/)[0];
+      const exposureText = command === "OUT" ? text.trim().split(/\s+/)[1] : null;
       const totalExposures = exposureText == null ? null : Number(exposureText);
       const messageId = String(m.id ?? "");
       if (!sender || !messageId) continue;
@@ -48,7 +48,7 @@ Deno.serve(async (req: Request) => {
       let response = "कृपया IN किंवा OUT असा मेसेज पाठवा.";
       try {
         if (command !== "IN" && command !== "OUT") throw new Error("Invalid command. Send IN or OUT 150.");
-        if (command === "OUT" && (exposureText == null || !/^\\d+$/.test(exposureText) || !Number.isSafeInteger(totalExposures) || totalExposures < 0)) {
+        if (command === "OUT" && (exposureText == null || !/^\d+$/.test(exposureText) || !Number.isSafeInteger(totalExposures) || totalExposures < 0)) {
           throw new Error("OUT करण्यापूर्वी आजच्या Total No. of Exposures ची संख्या पाठवा. उदाहरण: OUT 150");
         }
         const { data: employees, error: empErr } = await db.from("employees").select("id,employee_code,full_name,mobile,is_active").eq("is_active", true);
