@@ -94,12 +94,15 @@ Deno.serve(async (req: Request) => {
       if(gstin&&!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) throw new Error("Invalid GSTIN format.");
       if(pan&&!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new Error("Invalid PAN format.");
       const gst=Number(body.default_gst_rate),tds=Number(body.default_tds_rate),fy=Number(body.financial_year_start_month),ot=Number(body.attendance_ot_threshold_minutes);
+      const fullDay=Number(body.attendance_full_day_hours??8),halfDay=Number(body.attendance_half_day_hours??4),inGrace=Number(body.attendance_in_grace_minutes??15),outGrace=Number(body.attendance_out_grace_minutes??15);
       if(!Number.isFinite(gst)||gst<0||gst>100||!Number.isFinite(tds)||tds<0||tds>100) throw new Error("GST/TDS rate must be between 0 and 100.");
       if(!Number.isInteger(fy)||fy<1||fy>12) throw new Error("Financial year start month must be 1 to 12.");
       if(!Number.isInteger(ot)||ot<0||ot>1440) throw new Error("OT threshold must be 0 to 1440 minutes.");
+      if(!Number.isFinite(fullDay)||fullDay<=0||fullDay>24||!Number.isFinite(halfDay)||halfDay<0||halfDay>=fullDay) throw new Error("Attendance hours must satisfy 0 <= Half Day < Full Day <= 24.");
+      if(!Number.isInteger(inGrace)||inGrace<0||inGrace>240||!Number.isInteger(outGrace)||outGrace<0||outGrace>240) throw new Error("IN/OUT grace period must be 0 to 240 minutes.");
       const language=requiredText(body.language??"en","Language",10);
       if(!["en","mr","en-mr"].includes(language)) throw new Error("Unsupported language.");
-      const payload={company_name,address:optionalText(body.address,2000),gstin,pan,state,currency:requiredText(body.currency??"INR","Currency",5).toUpperCase(),timezone:requiredText(body.timezone??"Asia/Kolkata","Time zone",60),financial_year_start_month:fy,default_gst_rate:gst,default_tds_rate:tds,attendance_ot_threshold_minutes:ot,language,updated_at:new Date().toISOString()};
+      const payload={company_name,address:optionalText(body.address,2000),gstin,pan,state,currency:requiredText(body.currency??"INR","Currency",5).toUpperCase(),timezone:requiredText(body.timezone??"Asia/Kolkata","Time zone",60),financial_year_start_month:fy,default_gst_rate:gst,default_tds_rate:tds,attendance_ot_threshold_minutes:ot,attendance_full_day_hours:fullDay,attendance_half_day_hours:halfDay,attendance_in_grace_minutes:inGrace,attendance_out_grace_minutes:outGrace,language,updated_at:new Date().toISOString()};
       const {data:existing,error:readError}=await admin.from("company_settings").select("id").limit(1).maybeSingle();
       if(readError) throw readError;
       const write=existing
@@ -372,6 +375,15 @@ Deno.serve(async (req: Request) => {
         workedMinutes = grossMinutes - breakMinutes;
         overtimeMinutes = Math.max(0, workedMinutes - Math.round(minimumDutyHours * 60));
       }
+      let finalAttendanceStatus = body.attendance_status;
+      if (body.attendance_status === "Present" || body.attendance_status === "Half Day") {
+        const { data: attendanceRules, error: attendanceRulesError } = await admin.from("company_settings")
+          .select("attendance_full_day_hours,attendance_half_day_hours").limit(1).maybeSingle();
+        if (attendanceRulesError) throw attendanceRulesError;
+        const fullDayMinutes = Math.round(Number(attendanceRules?.attendance_full_day_hours ?? 8) * 60);
+        const halfDayMinutes = Math.round(Number(attendanceRules?.attendance_half_day_hours ?? 4) * 60);
+        finalAttendanceStatus = workedMinutes >= fullDayMinutes ? "Present" : workedMinutes >= halfDayMinutes ? "Half Day" : "Absent";
+      }
       for (const [lat, lon, accuracy] of [[body.check_in_latitude, body.check_in_longitude, body.check_in_accuracy_m], [body.check_out_latitude, body.check_out_longitude, body.check_out_accuracy_m]]) {
         if (lat != null || lon != null || accuracy != null) {
           if (!Number.isFinite(Number(lat)) || Number(lat) < -90 || Number(lat) > 90 ||
@@ -385,7 +397,7 @@ Deno.serve(async (req: Request) => {
         employee_id: employee.id,
         attendance_date: attendanceDate,
         shift_id: shiftId,
-        attendance_status: body.attendance_status,
+        attendance_status: finalAttendanceStatus,
         check_in: checkIn,
         check_out: checkOut,
         break_minutes: breakMinutes,
