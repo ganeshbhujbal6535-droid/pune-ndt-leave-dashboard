@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.90.1";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const digits = (v: string) => v.replace(/\\D/g, "").slice(-10);
+const digits = (v: string) => v.replace(/\D/g, "").slice(-10);
 const localDate = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const minutes = (a: Date, b: Date) => Math.max(0, Math.round((b.getTime() - a.getTime()) / 60000));
 
