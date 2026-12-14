@@ -155,7 +155,6 @@ function editTeam(t){setTeamEditingId(t.id);setTeamName(t.team_name);setTeamSize
     <label>RT Job / Report No.<input style={field} value={job} onChange={e=>setJob(e.target.value)} placeholder="PNS/RT/2026/001"/></label>
     <label>Customer / Site<input style={field} value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="Customer / Site name"/></label>
     <label>Team<select style={field} value={selectedTeamId} onChange={e=>setSelectedTeamId(e.target.value)}><option value="">Select Team</option>{teams.filter(t=>t.is_active).map(t=><option key={t.id} value={t.id}>{t.team_name} — {t.employee_ids.length} Members</option>)}</select></label>
-><option value="">Select employee</option>{employees.filter(x=>!operators.includes(x.employee_id)||operators[i]===x.employee_id).map(x=><option key={x.employee_id} value={x.employee_id}>{x.employee_id} — {x.employee_name}</option>)}</select></label>)}
     
     <div className="stat"><small>Applied Daily Threshold</small><b>{threshold} Films</b><small>{money(rate)} / Film / Operator</small></div>
     <label>Total RT Films<input style={field} type="number" min="1" step="1" value={films} onChange={e=>setFilms(e.target.value)} required placeholder="Enter total films"/></label>
