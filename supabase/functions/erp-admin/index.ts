@@ -1384,12 +1384,6 @@ Deno.serve(async (req: Request) => {
           film_quantity: qty, technique: optionalText(f.technique, 30),
           report_reference: optionalText(f.report_reference, 80), reshoot_quantity: reshoot,
           reshoot_reason: optionalText(f.reshoot_reason, 240), remarks: optionalText(f.remarks, 500),
-        spot: optionalText(f.spot, 40), sensitivity: optionalText(f.sensitivity, 120),
-        diqi: f.diqi === "" || f.diqi == null ? null : Number(f.diqi),
-        density_min: f.density_min === "" || f.density_min == null ? null : Number(f.density_min),
-        density_max: f.density_max === "" || f.density_max == null ? null : Number(f.density_max),
-        observation: optionalText(f.observation, 160), film_size: optionalText(f.film_size, 40),
-        radiograph_identification: optionalText(f.radiograph_identification, 200),
         };
       });
       const { data, error } = await admin.rpc("erp_update_rt_job_team_films", {
