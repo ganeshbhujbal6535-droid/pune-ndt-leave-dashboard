@@ -5,12 +5,12 @@ alter table public.film_stock_items
 alter table public.film_stock_movements
   add column if not exists quantity_area_sq_in numeric(14,2) not null default 0 check (quantity_area_sq_in >= 0);
 
-create or replace function public.erp_complete_work_program(p_program_id uuid, p_owner_id uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
+CREATE OR REPLACE FUNCTION public.erp_complete_work_program(p_program_id uuid, p_owner_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
   v_program public.work_programs%rowtype;
   v_line record;
@@ -36,6 +36,16 @@ begin
   if not exists(select 1 from public.work_program_film_lines where work_program_id=p_program_id and exposed_quantity>0) then
     raise exception 'Enter exposed film quantity before completing.';
   end if;
+
+  -- Test records may be completed for workflow validation, but must not deduct stock.
+  if left(coalesce(v_program.remarks,''),6)='[TEST]' then
+    update public.work_programs
+      set status='Completed', completed_by=p_owner_id, completed_at=now(), updated_at=now()
+      where id=p_program_id;
+    return jsonb_build_object('success',true,'program_id',p_program_id,'status','Completed',
+      'test_mode',true,'stock_deducted',false);
+  end if;
+
   select * into v_raw from public.film_stock_items
    where lower(regexp_replace(film_size, '[^0-9x]', '', 'g'))='12x15' and is_active=true
    for update;
@@ -46,17 +56,12 @@ begin
     join public.customers c on c.id=l.customer_id
     where l.work_program_id=p_program_id and l.exposed_quantity>0
   loop
-    v_size := regexp_match(lower(replace(v_line.film_size, '"', '')), '^[[:space:]]*([0-9]+[.]?[0-9]*)[[:space:]]*x[[:space:]]*([0-9]+[.]?[0-9]*)[[:space:]]*
+    v_size := regexp_match(lower(replace(v_line.film_size, '"', '')), '^[[:space:]]*([0-9]+[.]?[0-9]*)[[:space:]]*x[[:space:]]*([0-9]+[.]?[0-9]*)[[:space:]]*$');
     if v_size is null then raise exception 'Invalid Film Size %. Use format width x length, e.g. 3 x 5.',v_line.film_size; end if;
     v_width := v_size[1]::numeric;
     v_height := v_size[2]::numeric;
     v_area := v_width * v_height;
     v_required := v_area * v_line.exposed_quantity;
-    select opening_area_sq_in + coalesce(sum(quantity_area_sq_in),0)
-      into v_balance
-      from public.film_stock_movements
-      where film_stock_item_id=v_raw.id
-        and movement_type in ('Receipt','Adjustment In');
     v_balance := coalesce(v_raw.opening_area_sq_in,0)
       + coalesce((select sum(case when movement_type in ('Receipt','Adjustment In') then quantity_area_sq_in else -quantity_area_sq_in end)
         from public.film_stock_movements where film_stock_item_id=v_raw.id),0);
@@ -69,36 +74,10 @@ begin
   end loop;
   update public.work_programs set status='Completed',completed_by=p_owner_id,completed_at=now(),updated_at=now()
    where id=p_program_id;
-  return jsonb_build_object('success',true,'program_id',p_program_id,'status','Completed');
+  return jsonb_build_object('success',true,'program_id',p_program_id,'status','Completed',
+    'test_mode',false,'stock_deducted',true);
 end;
-$$;
-revoke all on function public.erp_complete_work_program(uuid, uuid) from public, anon, authenticated;
-grant execute on function public.erp_complete_work_program(uuid, uuid) to service_role;
-);
-    if v_size is null then raise exception 'Invalid Film Size %. Use format width x length, e.g. 3 x 5.',v_line.film_size; end if;
-    v_width := v_size[1]::numeric;
-    v_height := v_size[2]::numeric;
-    v_area := v_width * v_height;
-    v_required := v_area * v_line.exposed_quantity;
-    select opening_area_sq_in + coalesce(sum(quantity_area_sq_in),0)
-      into v_balance
-      from public.film_stock_movements
-      where film_stock_item_id=v_raw.id
-        and movement_type in ('Receipt','Adjustment In');
-    v_balance := coalesce(v_raw.opening_area_sq_in,0)
-      + coalesce((select sum(case when movement_type in ('Receipt','Adjustment In') then quantity_area_sq_in else -quantity_area_sq_in end)
-        from public.film_stock_movements where film_stock_item_id=v_raw.id),0);
-    if v_balance < v_required then
-      raise exception 'Insufficient Raw Film Stock. Required % sq.in for % pieces of %, available % sq.in.',v_required,v_line.exposed_quantity,v_line.film_size,v_balance;
-    end if;
-    insert into public.film_stock_movements(film_stock_item_id,work_program_id,movement_type,quantity_sheets,quantity_area_sq_in,movement_date,remarks,created_by)
-    values(v_raw.id,p_program_id,'Exposure Issue',greatest(1,ceil(v_required/180)::integer),v_required,v_program.program_date,
-      'Company: '||v_line.customer_name||'; '||v_line.exposed_quantity||' pieces of '||v_line.film_size||'; area consumption',p_owner_id);
-  end loop;
-  update public.work_programs set status='Completed',completed_by=p_owner_id,completed_at=now(),updated_at=now()
-   where id=p_program_id;
-  return jsonb_build_object('success',true,'program_id',p_program_id,'status','Completed');
-end;
-$$;
+$function$
+
 revoke all on function public.erp_complete_work_program(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.erp_complete_work_program(uuid, uuid) to service_role;
