@@ -50,7 +50,7 @@ begin
     join public.customers c on c.id=l.customer_id
     where l.work_program_id=p_program_id and l.exposed_quantity>0
   loop
-    v_size := regexp_match(lower(replace(v_line.film_size, '"', '')), '^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*x\\s*([0-9]+(?:\\.[0-9]+)?)\\s*$');
+    v_size := regexp_match(lower(replace(v_line.film_size, '"', '')), '^[[:space:]]*([0-9]+[.]?[0-9]*)[[:space:]]*x[[:space:]]*([0-9]+[.]?[0-9]*)[[:space:]]*$');
     if v_size is null then raise exception 'Invalid Film Size %. Use format width x length, e.g. 3 x 5.',v_line.film_size; end if;
     v_width := v_size[1]::numeric;
     v_height := v_size[2]::numeric;
