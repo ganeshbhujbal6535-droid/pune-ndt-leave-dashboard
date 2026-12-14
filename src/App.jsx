@@ -348,7 +348,7 @@ function WorkProgramWorkspace({client}){
  const [lines,setLines]=useState([{id:1,customer_name:"",film_size:'3" x 5"',planned_quantity:"",exposed_quantity:"0"}]);
  const [editing,setEditing]=useState(null),[openingSheets,setOpeningSheets]=useState("0"),[receiptSheets,setReceiptSheets]=useState("1"),[testProgram,setTestProgram]=useState(false);
  const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit",minWidth:0};
- const n=v=>Math.max(0,Number(v)||0), money=v=>Number(v||0).toLocaleString("en-IN"), filmArea=size=>{const m=String(size||"").match(/(\\d+(?:\\.\\d+)?)\\s*"?\\s*x\\s*(\\d+(?:\\.\\d+)?)/i);return m?Number(m[1])*Number(m[2]):0;};
+ const n=v=>Math.max(0,Number(v)||0), money=v=>Number(v||0).toLocaleString("en-IN"), filmArea=size=>{const m=String(size||"").match(/(\d+(?:\.\d+)?)\s*"?\s*x\s*(\d+(?:\.\d+)?)/i);return m?Number(m[1])*Number(m[2]):0;};
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
  async function load(){const [e,c,p]=await Promise.all([call("employee_list"),call("customer_list"),call("work_program_list")]);setEmployees((e.employees||[]).filter(x=>x.employment_status==="Active"));setCustomers(c.customers||[]);setPrograms(p.programs||[]);setStock(p.film_stock||[]);}
  useEffect(()=>{let live=true;(async()=>{try{await load();}catch(e){if(live)setNotice("Work Program माहिती लोड झाली नाही: "+e.message);}finally{if(live)setLoading(false);}})();return()=>{live=false};},[client]);
