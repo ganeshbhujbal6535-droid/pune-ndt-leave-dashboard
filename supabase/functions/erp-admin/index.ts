@@ -1264,7 +1264,7 @@ Deno.serve(async (req: Request) => {
       const [{ data: programs, error: programError }, { data: stock, error: stockError }, { data: movements, error: movementError }] = await Promise.all([
         admin.from("work_programs").select("*,work_program_operators(employee_id,employees(employee_code,full_name)),work_program_film_lines(id,customer_id,film_size,planned_quantity,exposed_quantity,customers(customer_name))").order("program_date", { ascending: false }).limit(300),
         admin.from("film_stock_items").select("*").eq("is_active", true).order("film_size"),
-        admin.from("film_stock_movements").select("film_stock_item_id,movement_type,quantity_sheets").limit(5000),
+        admin.from("film_stock_movements").select("film_stock_item_id,movement_type,quantity_sheets,quantity_area_sq_in").limit(5000),
       ]);
       if (programError) throw programError;
       if (stockError) throw stockError;
