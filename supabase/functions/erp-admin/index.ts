@@ -1311,6 +1311,10 @@ Deno.serve(async (req: Request) => {
     if (action === "work_program_save") {
       const programDate = validDate(body.program_date, "Program Date", true)!;
       const activity = requiredText(body.activity, "Activity", 160);
+      const sourceActivityCi = Number(body.source_activity_ci);
+      if (!Number.isFinite(sourceActivityCi) || sourceActivityCi <= 0 || sourceActivityCi > 1000) {
+        throw new Error("Source Activity (Ci) must be greater than 0 and not exceed 1000 Ci.");
+      }
       const equipmentSerial = requiredText(body.equipment_serial_number, "Equipment Serial Number", 100);
       const operatorMode = body.operator_mode === "Single" ? "Single" : body.operator_mode === "Team" ? "Team" : null;
       if (!operatorMode) throw new Error("Select Single Operator or Team.");
@@ -1343,8 +1347,9 @@ Deno.serve(async (req: Request) => {
         programNumber = requiredText(next, "Generated Work Program Number", 60);
       }
       const { data: program, error: programError } = await admin.from("work_programs").insert({
-        program_number: programNumber, program_date: programDate, activity, equipment_serial_number: equipmentSerial,
-        operator_mode: operatorMode, status: "Assigned", remarks: optionalText(body.remarks, 2000), created_by: authData.user.id,
+        program_number: programNumber, program_date: programDate, activity, source_activity_ci: sourceActivityCi,
+        equipment_serial_number: equipmentSerial, operator_mode: operatorMode, status: "Assigned",
+        remarks: optionalText(body.remarks, 2000), created_by: authData.user.id,
       }).select("*").single();
       if (programError) throw programError;
       const { error: assignError } = await admin.from("work_program_operators").insert(operators!.map((x: any) => ({ work_program_id: program.id, employee_id: x.id })));
