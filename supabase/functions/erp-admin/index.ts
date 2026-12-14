@@ -1283,7 +1283,7 @@ Deno.serve(async (req: Request) => {
       if (!Number.isInteger(openingSheets) || openingSheets < 0) throw new Error("Raw Film sheet quantity must be a non-negative whole number.");
       const { data: existing, error: existingError } = await admin.from("film_stock_items").select("id,film_size").eq("is_active", true);
       if (existingError) throw existingError;
-      if (existing) throw new Error("Raw Film Stock 12 x 15 already exists. Use Add Receipt to increase stock.");
+      if ((existing ?? []).some((x: any) => x.film_size.toLowerCase().replace(/[^0-9x]/g, "") === "12x15")) throw new Error("Raw Film Stock 12 x 15 already exists. Use Add Raw Film Receipt.");
       const { data, error } = await admin.from("film_stock_items").insert({
         film_size: filmSize, sheets_per_packet: 1, opening_sheets: 0, reorder_sheets: 0,
         opening_area_sq_in: openingSheets * 180, reorder_area_sq_in: 0, is_active: true, notes: optionalText(body.notes, 500),
