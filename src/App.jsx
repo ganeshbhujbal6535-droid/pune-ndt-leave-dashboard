@@ -141,7 +141,7 @@ function editTeam(t){setTeamEditingId(t.id);setTeamName(t.team_name);setTeamSize
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
     <label>Team Name<input style={field} value={teamName} onChange={e=>setTeamName(e.target.value)}/></label>
     <label>Team Size<select style={field} value={teamSize} onChange={e=>{setTeamSize(e.target.value);setOperators(Array(Number(e.target.value)).fill(""));}}>{Array.from({length:Math.min(15,employees.length)},(_,i)=><option value={i+1} key={i+1}>{i+1}</option>)}</select></label>
-    {Array.from({length:Number(teamSize)},(_,i)=><label key={i}>Operator {i+1}<select style={field} value={operators[i]||""} onChange={e=>setOperators(p=>p.map((v,j)=>j===i?e.target.value:v))}><option value="">Select employee</option>{employees.filter(x=>!operators.includes(x.employee_id)||operators[i]===x.employee_id).map(x=><option key={x.employee_id} value={x.employee_id}>{x.employee_id} — {x.employee_name}</option>)}</select></label>)}
+    {Array.from({length:Number(teamSize)},(_,i)=><label key={i}>Operator {i+1}<select style={field} value={operators[i]||""} onChange={e=>setOperators(p=>p.map((v,j)=>j===i?e.target.value:v))}
    </div>
    <div style={{display:"flex",gap:8,marginTop:12}}><button onClick={saveTeam} disabled={saving||!employees.length}>{teamEditingId?"Update Team":"Create Team"}</button><button className="secondary" onClick={()=>{setTeamEditingId("");setTeamName("");setTeamSize("1");setOperators([""]);}}>New</button></div>
    {teams.map(t=><p key={t.id}>{t.team_name} — {(t.members||[]).map(x=>x.employee_code).join(", ")} <button className="secondary" onClick={()=>editTeam(t)}>Edit</button></p>)}
