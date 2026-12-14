@@ -980,7 +980,15 @@ Deno.serve(async (req: Request) => {
       const { data: company, error: companyError } = await admin.from("company_settings")
         .select("state").limit(1).maybeSingle();
       if (companyError) throw companyError;
-      const intraState = !!place && !!company?.state && place.trim().toLowerCase() === company.state.trim().toLowerCase();
+      const normalizeState = (value: string) => value
+        .trim().toLowerCase()
+        .replace(/^\\d{1,2}\\s*[-:]\\s*/, "")
+        .replace(/[^a-z]/g, "");
+      if (!company?.state?.trim()) throw new Error("Set the company State in Settings before saving an invoice.");
+      const normalizedPlace = normalizeState(place);
+      const normalizedCompanyState = normalizeState(company.state);
+      if (!normalizedPlace || !normalizedCompanyState) throw new Error("Valid Place of Supply and Company State are required.");
+      const intraState = normalizedPlace === normalizedCompanyState;
       const cgst = intraState ? totalTax / 2 : 0;
       const sgst = intraState ? totalTax / 2 : 0;
       const igst = intraState ? 0 : totalTax;
