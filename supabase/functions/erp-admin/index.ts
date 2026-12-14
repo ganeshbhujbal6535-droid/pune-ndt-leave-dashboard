@@ -101,7 +101,7 @@ Deno.serve(async (req: Request) => {
       if(!Number.isFinite(fullDay)||fullDay<=0||fullDay>24||!Number.isFinite(halfDay)||halfDay<0||halfDay>=fullDay) throw new Error("Attendance hours must satisfy 0 <= Half Day < Full Day <= 24.");
       if(!Number.isInteger(inGrace)||inGrace<0||inGrace>240||!Number.isInteger(outGrace)||outGrace<0||outGrace>240) throw new Error("IN/OUT grace period must be 0 to 240 minutes.");
       const language=requiredText(body.language??"en","Language",10);
-      if(!["en","mr","en-mr"].includes(language)) throw new Error("Unsupported language.");
+      if(!["en","mr","both"].includes(language)) throw new Error("Unsupported language.");
       const payload={company_name,address:optionalText(body.address,2000),gstin,pan,state,currency:requiredText(body.currency??"INR","Currency",5).toUpperCase(),timezone:requiredText(body.timezone??"Asia/Kolkata","Time zone",60),financial_year_start_month:fy,default_gst_rate:gst,default_tds_rate:tds,attendance_ot_threshold_minutes:ot,attendance_full_day_hours:fullDay,attendance_half_day_hours:halfDay,attendance_in_grace_minutes:inGrace,attendance_out_grace_minutes:outGrace,language,updated_at:new Date().toISOString()};
       const {data:existing,error:readError}=await admin.from("company_settings").select("id").limit(1).maybeSingle();
       if(readError) throw readError;
