@@ -1524,7 +1524,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "rt_report_list") {
       const { data, error } = await admin.from("rt_reports")
-        .select("*,customers(customer_name),customer_sites(site_name),rt_report_films(*)")
+        .select("*,customers(customer_name,billing_address),customer_sites(site_name),rt_report_films(*)")
         .order("report_date", { ascending: false }).limit(500);
       if (error) throw error;
       return json({ success: true, reports: data ?? [] });
@@ -1606,7 +1606,7 @@ Deno.serve(async (req: Request) => {
         (f.density_min !== null && f.density_max !== null && f.density_max < f.density_min)
       )) throw new Error("Film density, DIQI and density range values must be valid non-negative numbers.");
       const { data: report, error: reportError } = await admin.from("rt_reports").insert({
-        report_number: reportNumber, report_date: reportDate, report_type: ["EN","U-Stamp","Non-U Stamp"].includes(body.report_type) ? body.report_type : "U-Stamp", job_id: jobId, customer_id: customer.id,
+        report_number: reportNumber, report_date: reportDate, examination_date: validDate(body.examination_date, "Examination Date", false), report_type: ["EN","U-Stamp","IBR","Non-U Stamp","N-IBR"].includes(body.report_type) ? body.report_type : "U-Stamp", job_id: jobId, customer_id: customer.id,
         site_id: site?.id ?? null, drawing_number: optionalText(body.drawing_number, 100),
         item_description: optionalText(body.item_description, 160), joint_number: jointNumber,
         material: optionalText(body.material, 100), thickness_mm: thickness,
@@ -1615,7 +1615,7 @@ Deno.serve(async (req: Request) => {
         acceptance_criteria: optionalText(body.acceptance_criteria, 160), technique: optionalText(body.technique, 40),
         source_type: optionalText(body.source_type, 40), source_activity: optionalText(body.source_activity, 40),
         sfd_mm: sfd, film_type: optionalText(body.film_type, 30),
-        iqi_type: optionalText(body.iqi_type, 80), iqi_placement: optionalText(body.iqi_placement, 60),
+        iqi_type: optionalText(body.iqi_type, 80), iqis_placement: optionalText(body.iqi_placement, 60),
         density_min: densityMin,
         density_max: densityMax,
         sensitivity: optionalText(body.sensitivity, 120), exposure_details: optionalText(body.exposure_details, 120),
