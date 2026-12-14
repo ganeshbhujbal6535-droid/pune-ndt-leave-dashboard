@@ -1262,7 +1262,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "work_program_list") {
       const [{ data: programs, error: programError }, { data: stock, error: stockError }, { data: movements, error: movementError }] = await Promise.all([
-        admin.from("work_programs").select("*,work_program_operators(employee_id,employees(employee_code,full_name)),work_program_film_lines(id,customer_id,film_size,planned_quantity,exposed_quantity,customers(customer_name))").order("program_date", { ascending: false }).limit(300),
+        admin.from("work_programs").select("*,work_program_operators(employee_id,employees(employee_code,full_name)),work_program_film_lines(id,customer_id,film_size,plant_quantity,planned_quantity,exposed_quantity,customers(customer_name))").order("program_date", { ascending: false }).limit(300),
         admin.from("film_stock_items").select("*").eq("is_active", true).order("film_size"),
         admin.from("film_stock_movements").select("film_stock_item_id,movement_type,quantity_sheets,quantity_area_sq_in").limit(5000),
       ]);
@@ -1329,6 +1329,8 @@ Deno.serve(async (req: Request) => {
       for (const line of lines) {
         const customerName = requiredText(line.customer_name, "Company name", 160);
         const filmSize = requiredText(line.film_size, "Film size", 40);
+        const plantQty = Number(line.plant_quantity);
+        if (!Number.isInteger(plantQty) || plantQty < 1) throw new Error("Plant Quantity (Weld Joints) must be a positive whole number.");
         const plannedQty = Number(line.planned_quantity);
         if (!Number.isInteger(plannedQty) || plannedQty < 1) throw new Error("Planned film quantity must be a positive whole number.");
         const exposedQty = Number(line.exposed_quantity ?? 0);
@@ -1336,7 +1338,7 @@ Deno.serve(async (req: Request) => {
         const { data: customer, error: customerError } = await admin.from("customers").select("id,customer_name").ilike("customer_name", customerName).maybeSingle();
         if (customerError) throw customerError;
         if (!customer) throw new Error("Company not found in Customer Master: " + customerName);
-        cleanLines.push({ customer_id: customer.id, film_size: filmSize, planned_quantity: plannedQty, exposed_quantity: exposedQty });
+        cleanLines.push({ customer_id: customer.id, film_size: filmSize, plant_quantity: plantQty, planned_quantity: plannedQty, exposed_quantity: exposedQty });
       }
       const duplicateKeys = cleanLines.map((x: any) => x.customer_id + "|" + x.film_size);
       if (new Set(duplicateKeys).size !== duplicateKeys.length) throw new Error("Duplicate Company + Film Size lines. Combine their quantities.");
