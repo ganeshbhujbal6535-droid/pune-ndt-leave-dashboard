@@ -512,7 +512,7 @@ Deno.serve(async (req: Request) => {
     if (action === "incentive_create") {
       const incentiveDate = validDate(body.incentive_date, "Incentive Date", true)!;
       const teamSize = Number(body.team_size);
-      if (![1, 2].includes(teamSize)) throw new Error("Team size must be 1 or 2.");
+      if (!Number.isInteger(teamSize) || teamSize < 1 || teamSize > 15) throw new Error("Team size must be between 1 and 15 operators.");
       const filmQuantity = Number(body.film_quantity);
       if (!Number.isInteger(filmQuantity) || filmQuantity < 1 || filmQuantity > 100000) {
         throw new Error("Film quantity must be a positive whole number.");
@@ -520,7 +520,7 @@ Deno.serve(async (req: Request) => {
       const employeeCodes = Array.isArray(body.employee_ids) ? body.employee_ids : [];
       if (employeeCodes.length !== teamSize || employeeCodes.some((x: unknown) => typeof x !== "string") ||
           new Set(employeeCodes).size !== teamSize) {
-        throw new Error("Select one or two different employees according to team size.");
+        throw new Error("Select a different active employee for every operator in the team.");
       }
       const { data: staff, error: staffError } = await admin.from("employees")
         .select("id,employee_code").in("employee_code", employeeCodes).eq("is_active", true);
@@ -544,7 +544,9 @@ Deno.serve(async (req: Request) => {
       const customer = optionalText(body.customer_site, 160);
       const remarks = [job ? "Job: " + job : null, customer ? "Customer/Site: " + customer : null]
         .filter(Boolean).join(" | ") || null;
+      const incentiveBatchId = crypto.randomUUID();
       const records = staff!.map((person) => ({
+        incentive_batch_id: incentiveBatchId,
         employee_id: person.id,
         incentive_date: incentiveDate,
         team_size: teamSize,
@@ -559,15 +561,25 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await admin.from("incentive_entries")
         .insert(records).select("*,employees(employee_code,full_name)");
       if (error) throw error;
-      return json({ success: true, incentives: data ?? [], eligible_films: eligibleFilms,
+      return json({ success: true, incentives: data ?? [], batch_id: incentiveBatchId, eligible_films: eligibleFilms,
         per_person_amount: amount, team_total: amount * teamSize }, 201);
     }
 
     if (action === "incentive_approve") {
+      const batchId = optionalText(body.batch_id, 60);
+      if (batchId) {
+        const { data, error } = await admin.rpc("approve_incentive_batch", {
+          p_batch_id: batchId,
+          p_approved_by: authData.user.id,
+        });
+        if (error) throw error;
+        return json({ success: true, batch: data });
+      }
       const id = requiredText(body.id, "Incentive record ID", 60);
       const { data, error } = await admin.from("incentive_entries").update({
         approval_status: "Approved", approved_by: authData.user.id, approved_at: new Date().toISOString(),
       }).eq("id", id).eq("approval_status", "Draft")
+        .is("incentive_batch_id", null)
         .select("*,employees(employee_code,full_name)").single();
       if (error) throw error;
       return json({ success: true, incentive: data });
