@@ -77,7 +77,7 @@ begin
   return jsonb_build_object('success',true,'program_id',p_program_id,'status','Completed',
     'test_mode',false,'stock_deducted',true);
 end;
-$function$
+$function$;
 
 revoke all on function public.erp_complete_work_program(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.erp_complete_work_program(uuid, uuid) to service_role;
