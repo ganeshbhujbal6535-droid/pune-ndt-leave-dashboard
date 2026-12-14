@@ -346,9 +346,9 @@ function WorkProgramWorkspace({client}){
  const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
  const [programDate,setProgramDate]=useState(new Date().toISOString().slice(0,10)),[activity,setActivity]=useState("Radiography Testing"),[equipment,setEquipment]=useState(""),[mode,setMode]=useState("Team"),[operators,setOperators]=useState([]),[remarks,setRemarks]=useState("");
  const [lines,setLines]=useState([{id:1,customer_name:"",film_size:'3" x 5"',planned_quantity:"",exposed_quantity:"0"}]);
- const [editing,setEditing]=useState(null),[stockSize,setStockSize]=useState(""),[packetSheets,setPacketSheets]=useState("100"),[openingSheets,setOpeningSheets]=useState("0"),[reorderSheets,setReorderSheets]=useState("0"),[receiptPackets,setReceiptPackets]=useState("1");
+ const [editing,setEditing]=useState(null),[openingSheets,setOpeningSheets]=useState("0"),[receiptSheets,setReceiptSheets]=useState("1");
  const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit",minWidth:0};
- const n=v=>Math.max(0,Number(v)||0), money=v=>Number(v||0).toLocaleString("en-IN");
+ const n=v=>Math.max(0,Number(v)||0), money=v=>Number(v||0).toLocaleString("en-IN"), filmArea=size=>{const m=String(size||"").match(/(\\d+(?:\\.\\d+)?)\\s*"?\\s*x\\s*(\\d+(?:\\.\\d+)?)/i);return m?Number(m[1])*Number(m[2]):0;};
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
  async function load(){const [e,c,p]=await Promise.all([call("employee_list"),call("customer_list"),call("work_program_list")]);setEmployees((e.employees||[]).filter(x=>x.employment_status==="Active"));setCustomers(c.customers||[]);setPrograms(p.programs||[]);setStock(p.film_stock||[]);}
  useEffect(()=>{let live=true;(async()=>{try{await load();}catch(e){if(live)setNotice("Work Program माहिती लोड झाली नाही: "+e.message);}finally{if(live)setLoading(false);}})();return()=>{live=false};},[client]);
@@ -359,8 +359,8 @@ function WorkProgramWorkspace({client}){
  function startExposure(program){setEditing({...program,work_program_film_lines:(program.work_program_film_lines||[]).map(x=>({...x,exposed_quantity:String(x.exposed_quantity??0)}))});}
  async function saveExposure(){if(!editing)return;setSaving(true);setNotice("");try{await call("work_program_exposure_update",{program_id:editing.id,lines:editing.work_program_film_lines.map(x=>({id:x.id,exposed_quantity:n(x.exposed_quantity)}))});setNotice("Actual exposed film quantity सेव्ह झाली.");setEditing(null);await load();}catch(e){setNotice("Exposure update झाले नाही: "+e.message);}finally{setSaving(false);}}
  async function completeProgram(p){if(!window.confirm("Work Program "+p.program_number+" Complete करायचा? Actual exposed films नुसार stock deduct होईल."))return;setSaving(true);setNotice("");try{await call("work_program_complete",{program_id:p.id});setNotice("Work Program Complete झाला. Exposed film stock मधून वजा झाला.");await load();}catch(e){setNotice("Complete झाले नाही: "+e.message);}finally{setSaving(false);}}
- async function saveStock(){if(!stockSize.trim()){setNotice("Film Size आवश्यक आहे.");return;}setSaving(true);try{await call("film_stock_item_save",{film_size:stockSize,sheets_per_packet:n(packetSheets),opening_sheets:n(openingSheets),reorder_sheets:n(reorderSheets)});setNotice("Film Stock Size सेव्ह झाला.");setStockSize("");setOpeningSheets("0");setReorderSheets("0");await load();}catch(e){setNotice("Film Stock सेव्ह झाला नाही: "+e.message);}finally{setSaving(false);}}
- async function receiveStock(){if(!stockSize||n(receiptPackets)<1){setNotice("Film Size आणि Packet Quantity निवडा.");return;}setSaving(true);try{await call("film_stock_receipt",{film_size:stockSize,packets:n(receiptPackets),movement_date:new Date().toISOString().slice(0,10),remarks:"Owner stock receipt"});setNotice("Film packet receipt सेव्ह झाली.");await load();}catch(e){setNotice("Stock Receipt झाली नाही: "+e.message);}finally{setSaving(false);}}
+ async function saveStock(){setSaving(true);try{await call("film_stock_item_save",{opening_sheets:n(openingSheets)});setNotice('Raw Film 12" x 15" Opening Stock सेव्ह झाला.');setOpeningSheets("0");await load();}catch(e){setNotice("Raw Film Stock सेव्ह झाला नाही: "+e.message);}finally{setSaving(false);}}
+ async function receiveStock(){if(n(receiptSheets)<1){setNotice("Raw Film 12 x 15 Sheets quantity भरा.");return;}setSaving(true);try{await call("film_stock_receipt",{sheets:n(receiptSheets),movement_date:new Date().toISOString().slice(0,10),remarks:"Raw Film 12 x 15 receipt"});setNotice("Raw Film Receipt सेव्ह झाली.");await load();}catch(e){setNotice("Stock Receipt झाली नाही: "+e.message);}finally{setSaving(false);}}
  const fieldLabel={fontSize:13,fontWeight:650,display:"grid",gap:6};
  const statusLabel={Draft:"Draft",Assigned:"Assigned", "In Progress":"In Progress",Completed:"Completed",Cancelled:"Cancelled"};
  return <div style={{display:"grid",gap:16}}>
@@ -377,25 +377,24 @@ function WorkProgramWorkspace({client}){
     <label style={fieldLabel}>Company {index+1}<select style={field} value={line.customer_name} onChange={e=>updateLine(line.id,"customer_name",e.target.value)}><option value="">Select Company</option>{customers.map(x=><option key={x.id} value={x.customer_name}>{x.customer_name}</option>)}</select></label>
     <label style={fieldLabel}>Film Size<input style={field} value={line.film_size} onChange={e=>updateLine(line.id,"film_size",e.target.value)} placeholder={'e.g. 3" x 5"'}/></label>
     <label style={fieldLabel}>Planned Film Qty<input style={field} type="number" min="1" value={line.planned_quantity} onChange={e=>updateLine(line.id,"planned_quantity",e.target.value)}/></label>
-    <label style={fieldLabel}>Planned Stock (Sheets)<b>{n(line.planned_quantity)}</b></label>
+    <label style={fieldLabel}>Planned Stock (sq. in.)<b>{(filmArea(line.film_size)*n(line.planned_quantity)).toLocaleString("en-IN")}</b></label>
     {lines.length>1&&<button type="button" className="secondary" onClick={()=>setLines(p=>p.filter(x=>x.id!==line.id))}>Remove Line</button>}
    </div>)}
    <label style={{...fieldLabel,marginTop:12}}>Remarks<textarea style={field} rows="2" value={remarks} onChange={e=>setRemarks(e.target.value)}/></label>
    <button style={{marginTop:14}} disabled={saving||loading} onClick={saveProgram}>{saving?"Saving...":"Create Work Program"}</button>
   </section>
-  <section className="panel"><h3 style={{marginTop:0}}>Film Stock Register (Packet to Sheets)</h3><p className="muted">Default packet conversion 1 packet = 100 sheets. प्रत्येक Film Size साठी बदलता येईल.</p>
+  <section className="panel"><h3 style={{marginTop:0}}>Raw Film Stock Register (Square Inch)</h3><p className="muted">Stock फक्त 12" x 15" Raw Film Sheets मध्ये येतो. 1 Raw Sheet = 180 sq. in.</p>
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:10}}>
-    <label style={fieldLabel}>Film Size<input style={field} value={stockSize} onChange={e=>setStockSize(e.target.value)} placeholder={'e.g. 3" x 5"'}/></label>
-    <label style={fieldLabel}>Sheets / Packet<input style={field} type="number" min="1" value={packetSheets} onChange={e=>setPacketSheets(e.target.value)}/></label>
-    <label style={fieldLabel}>Opening Sheets<input style={field} type="number" min="0" value={openingSheets} onChange={e=>setOpeningSheets(e.target.value)}/></label>
-    <label style={fieldLabel}>Reorder Alert Sheets<input style={field} type="number" min="0" value={reorderSheets} onChange={e=>setReorderSheets(e.target.value)}/></label>
-   </div><button style={{marginTop:10}} onClick={saveStock} disabled={saving}>Save Film Stock Size</button>
+    <label style={fieldLabel}>Raw Film Size<input style={field} value={'12" x 15"'} readOnly/></label>
+    <label style={fieldLabel}>Opening Raw Sheets<input style={field} type="number" min="0" value={openingSheets} onChange={e=>setOpeningSheets(e.target.value)}/></label>
+    <label style={fieldLabel}>Opening Stock (sq. in.)<b>{(n(openingSheets)*180).toLocaleString("en-IN")}</b></label>
+   </div><button style={{marginTop:10}} onClick={saveStock} disabled={saving}>Create Raw Film Stock</button>
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginTop:14}}>
-    <label style={fieldLabel}>Receive Film Packets<select style={field} value={stockSize} onChange={e=>setStockSize(e.target.value)}><option value="">Select Film Size</option>{stock.map(x=><option key={x.id} value={x.film_size}>{x.film_size}</option>)}</select></label>
-    <label style={fieldLabel}>Packet Qty<input style={field} type="number" min="1" value={receiptPackets} onChange={e=>setReceiptPackets(e.target.value)}/></label>
-    <button style={{alignSelf:"end"}} onClick={receiveStock} disabled={saving}>Add Receipt</button>
+    <label style={fieldLabel}>Receive 12" x 15" Sheets<input style={field} type="number" min="1" value={receiptSheets} onChange={e=>setReceiptSheets(e.target.value)}/></label>
+    <label style={fieldLabel}>Receipt Stock (sq. in.)<b>{(n(receiptSheets)*180).toLocaleString("en-IN")}</b></label>
+    <button style={{alignSelf:"end"}} onClick={receiveStock} disabled={saving}>Add Raw Film Receipt</button>
    </div>
-   <div style={{overflowX:"auto",marginTop:14}}><table><thead><tr><th>Film Size</th><th>Sheets / Packet</th><th>Available Sheets</th><th>Available Packets</th><th>Reorder Level</th></tr></thead><tbody>{stock.map(x=><tr key={x.id}><td>{x.film_size}</td><td>{x.sheets_per_packet}</td><td>{x.available_sheets}</td><td>{x.available_packets}</td><td>{x.reorder_sheets}</td></tr>)}{!stock.length&&<tr><td colSpan="5">Film stock sizes not yet added.</td></tr>}</tbody></table></div>
+   <div style={{overflowX:"auto",marginTop:14}}><table><thead><tr><th>Raw Film Size</th><th>Available Stock (sq. in.)</th><th>Equivalent Raw Sheets</th></tr></thead><tbody>{stock.map(x=><tr key={x.id}><td>{x.film_size}</td><td>{Number(x.available_area_sq_in||0).toLocaleString("en-IN")}</td><td>{(Number(x.available_area_sq_in||0)/180).toFixed(2)}</td></tr>)}{!stock.length&&<tr><td colSpan="3">Raw Film Stock 12" x 15" not yet added.</td></tr>}</tbody></table></div>
   </section>
   {editing&&<section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:10}}><h3 style={{marginTop:0}}>Actual Exposure — {editing.program_number}</h3><button className="secondary" onClick={()=>setEditing(null)}>Close</button></div>{editing.work_program_film_lines.map(x=><div key={x.id} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:10,padding:"10px 0",borderBottom:"1px solid var(--border,#ddd)"}}><div><b>{x.customers?.customer_name}</b><small style={{display:"block"}}>{x.film_size} · Planned {x.planned_quantity}</small></div><label style={fieldLabel}>Actual Exposed Films<input style={field} type="number" min="0" max={x.planned_quantity} value={x.exposed_quantity} onChange={e=>setEditing(p=>({...p,work_program_film_lines:p.work_program_film_lines.map(y=>y.id===x.id?{...y,exposed_quantity:e.target.value}:y)}))}/></label></div>)}<button style={{marginTop:12}} onClick={saveExposure} disabled={saving}>Save Exposure Quantity</button></section>}
   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}><h3 style={{margin:0}}>Saved Work Programs</h3><button className="secondary" onClick={()=>load().catch(e=>setNotice(e.message))}>Refresh</button></div>
