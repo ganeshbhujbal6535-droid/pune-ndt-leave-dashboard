@@ -64,7 +64,7 @@ begin
       raise exception 'Insufficient Raw Film Stock. Required % sq.in for % pieces of %, available % sq.in.',v_required,v_line.exposed_quantity,v_line.film_size,v_balance;
     end if;
     insert into public.film_stock_movements(film_stock_item_id,work_program_id,movement_type,quantity_sheets,quantity_area_sq_in,movement_date,remarks,created_by)
-    values(v_raw.id,p_program_id,'Exposure Issue',0,v_required,v_program.program_date,
+    values(v_raw.id,p_program_id,'Exposure Issue',greatest(1,ceil(v_required/180)::integer),v_required,v_program.program_date,
       'Company: '||v_line.customer_name||'; '||v_line.exposed_quantity||' pieces of '||v_line.film_size||'; area consumption',p_owner_id);
   end loop;
   update public.work_programs set status='Completed',completed_by=p_owner_id,completed_at=now(),updated_at=now()
