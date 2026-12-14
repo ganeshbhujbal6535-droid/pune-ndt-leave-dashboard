@@ -1549,6 +1549,12 @@ Deno.serve(async (req: Request) => {
 
     if (action === "rt_report_save") {
       const reportDate = validDate(requiredText(body.report_date, "Report date", 10), "Report Date", true)!;
+      const reportType = optionalText(body.report_type, 40) ?? "U-Stamp";
+      const { data: customReportTypes, error: customReportTypeError } = await admin.from("rt_report_dropdown_options")
+        .select("option_value").eq("field_key", "report_type").eq("is_active", true);
+      if (customReportTypeError) throw customReportTypeError;
+      const allowedReportTypes = new Set(["EN", "U-Stamp", "IBR", "Non-U Stamp", "N-IBR", ...(customReportTypes ?? []).map((x: any) => x.option_value)]);
+      if (!allowedReportTypes.has(reportType)) throw new Error("Invalid report format.");
       let reportNumber = optionalText(body.report_number, 80);
       if (!reportNumber) {
         const parsed = new Date(reportDate + "T00:00:00Z");
@@ -1606,7 +1612,7 @@ Deno.serve(async (req: Request) => {
         (f.density_min !== null && f.density_max !== null && f.density_max < f.density_min)
       )) throw new Error("Film density, DIQI and density range values must be valid non-negative numbers.");
       const { data: report, error: reportError } = await admin.from("rt_reports").insert({
-        report_number: reportNumber, report_date: reportDate, examination_date: validDate(body.examination_date, "Examination Date", false), report_type: ["EN","U-Stamp","IBR","Non-U Stamp","N-IBR"].includes(body.report_type) ? body.report_type : "U-Stamp", job_id: jobId, customer_id: customer.id,
+        report_number: reportNumber, report_date: reportDate, examination_date: validDate(body.examination_date, "Examination Date", false), report_type: reportType, job_id: jobId, customer_id: customer.id,
         site_id: site?.id ?? null, drawing_number: optionalText(body.drawing_number, 100),
         item_description: optionalText(body.item_description, 160), joint_number: jointNumber,
         material: optionalText(body.material, 100), thickness_mm: thickness,
