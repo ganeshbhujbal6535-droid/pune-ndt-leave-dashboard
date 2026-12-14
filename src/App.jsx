@@ -813,7 +813,7 @@ function LeaveWorkspace({client}){
 
 
 function CompanySettingsWorkspace({client}){
- const blank={company_name:"Pune NDT Services",address:"",gstin:"",pan:"",state:"Maharashtra",currency:"INR",timezone:"Asia/Kolkata",financial_year_start_month:"4",default_gst_rate:"18",default_tds_rate:"0",attendance_ot_threshold_minutes:"720",attendance_full_day_hours:"8",attendance_half_day_hours:"4",attendance_in_grace_minutes:"15",attendance_out_grace_minutes:"15",language:"en"};
+ const blank={company_name:"Pune NDT Services",address:"",gstin:"",pan:"",state:"Maharashtra",currency:"INR",timezone:"Asia/Kolkata",financial_year_start_month:"4",default_gst_rate:"18",default_tds_rate:"0",attendance_ot_threshold_minutes:"720",attendance_full_day_hours:"8",attendance_half_day_hours:"4",attendance_in_grace_minutes:"15",attendance_out_grace_minutes:"15",language:"both"};
  const [form,setForm]=useState(blank),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
  useEffect(()=>{(async()=>{try{const d=await call("company_get");if(d.settings)setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,d.settings[k]??blank[k]])));}catch(e){setNotice("Company Settings लोड झाले नाही: "+e.message);}finally{setLoading(false);}})();},[client]);
@@ -837,7 +837,7 @@ function CompanySettingsWorkspace({client}){
  <label>OUT Grace Period (Minutes)<input style={field} type="number" min="0" max="240" step="1" value={form.attendance_out_grace_minutes} onChange={e=>change("attendance_out_grace_minutes",e.target.value)}/></label>
  <label>Currency<input style={field} value={form.currency} onChange={e=>change("currency",e.target.value.toUpperCase())}/></label>
  <label>Time Zone<input style={field} value={form.timezone} onChange={e=>change("timezone",e.target.value)}/></label>
- <label>Language<select style={field} value={form.language} onChange={e=>change("language",e.target.value)}><option value="en">English</option><option value="mr">मराठी</option><option value="en-mr">English + Marathi</option></select></label>
+ <label>Language<select style={field} value={form.language} onChange={e=>change("language",e.target.value)}><option value="en">English</option><option value="mr">मराठी</option><option value="both">English + Marathi</option></select></label>
  <div style={{gridColumn:"1/-1"}}><button type="submit" disabled={saving}>{saving?"Saving...":"Save Company Settings"}</button></div>
  </form>}{notice&&<p role="status">{notice}</p>}</section>;
 }
