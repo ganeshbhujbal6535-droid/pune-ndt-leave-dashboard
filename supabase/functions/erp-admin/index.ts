@@ -509,57 +509,96 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, incentives: data ?? [] });
     }
 
-    if (action === "incentive_create") {
-      const incentiveDate = validDate(body.incentive_date, "Incentive Date", true)!;
-      const teamSize = Number(body.team_size);
-      if (!Number.isInteger(teamSize) || teamSize < 1 || teamSize > 15) throw new Error("Team size must be between 1 and 15 operators.");
-      const filmQuantity = Number(body.film_quantity);
-      if (!Number.isInteger(filmQuantity) || filmQuantity < 1 || filmQuantity > 100000) {
-        throw new Error("Film quantity must be a positive whole number.");
-      }
-      const employeeCodes = Array.isArray(body.employee_ids) ? body.employee_ids : [];
-      if (employeeCodes.length !== teamSize || employeeCodes.some((x: unknown) => typeof x !== "string") ||
-          new Set(employeeCodes).size !== teamSize) {
-        throw new Error("Select a different active employee for every operator in the team.");
+    if (action === "incentive_team_list") {
+      const { data: teams, error } = await admin.from("incentive_teams")
+        .select("id,team_name,employee_ids,is_active,created_at,updated_at")
+        .order("team_name");
+      if (error) throw error;
+      const ids = [...new Set((teams ?? []).flatMap((t: any) => t.employee_ids ?? []))];
+      const { data: staff, error: staffError } = ids.length
+        ? await admin.from("employees").select("id,employee_code,full_name,is_active").in("id", ids)
+        : { data: [], error: null };
+      if (staffError) throw staffError;
+      const byId = new Map((staff ?? []).map((x: any) => [x.id, x]));
+      return json({ success: true, teams: (teams ?? []).map((t: any) => ({
+        ...t, members: (t.employee_ids ?? []).map((id: string) => byId.get(id)).filter(Boolean),
+      })) });
+    }
+
+    if (action === "incentive_team_save") {
+      const teamName = requiredText(body.team_name, "Team name", 80);
+      const codes = Array.isArray(body.employee_ids) ? body.employee_ids : [];
+      if (codes.length < 1 || codes.length > 15 || codes.some((x: unknown) => typeof x !== "string") || new Set(codes).size !== codes.length) {
+        throw new Error("Select 1 to 15 different employees for this team.");
       }
       const { data: staff, error: staffError } = await admin.from("employees")
-        .select("id,employee_code").in("employee_code", employeeCodes).eq("is_active", true);
+        .select("id,employee_code").in("employee_code", codes).eq("is_active", true);
       if (staffError) throw staffError;
-      if ((staff ?? []).length !== teamSize) throw new Error("One or more selected employees are not active.");
-      const { data: incentiveRules, error: rulesError } = await admin.from("company_settings").select("incentive_single_threshold,incentive_single_rate,incentive_team_threshold,incentive_team_rate").limit(1).maybeSingle();
+      if ((staff ?? []).length !== codes.length) throw new Error("One or more selected employees are not active.");
+      const employeeIds = codes.map((code: string) => staff!.find((x: any) => x.employee_code === code)!.id);
+      const id = optionalText(body.id, 60);
+      const payload = { team_name: teamName, employee_ids: employeeIds, is_active: body.is_active !== false, updated_at: new Date().toISOString() };
+      const write = id
+        ? await admin.from("incentive_teams").update(payload).eq("id", id).select("*").single()
+        : await admin.from("incentive_teams").insert(payload).select("*").single();
+      if (write.error) throw write.error;
+      return json({ success: true, team: write.data });
+    }
+
+    if (action === "incentive_team_status") {
+      const id = requiredText(body.id, "Team ID", 60);
+      if (typeof body.is_active !== "boolean") throw new Error("Team status is required.");
+      const { data, error } = await admin.from("incentive_teams")
+        .update({ is_active: body.is_active, updated_at: new Date().toISOString() })
+        .eq("id", id).select("*").single();
+      if (error) throw error;
+      return json({ success: true, team: data });
+    }
+
+    if (action === "incentive_create") {
+      const incentiveDate = validDate(body.incentive_date, "Incentive Date", true)!;
+      const teamId = requiredText(body.team_id, "Team", 60);
+      const { data: team, error: teamError } = await admin.from("incentive_teams")
+        .select("id,team_name,employee_ids,is_active").eq("id", teamId).eq("is_active", true).single();
+      if (teamError) throw teamError;
+      const employeeIds: string[] = team.employee_ids ?? [];
+      const teamSize = employeeIds.length;
+      if (!Number.isInteger(teamSize) || teamSize < 1 || teamSize > 15) throw new Error("Team must have 1 to 15 active members.");
+      const filmQuantity = Number(body.film_quantity);
+      if (!Number.isInteger(filmQuantity) || filmQuantity < 1 || filmQuantity > 100000) throw new Error("Film quantity must be a positive whole number.");
+      const { data: staff, error: staffError } = await admin.from("employees")
+        .select("id,employee_code").in("id", employeeIds).eq("is_active", true);
+      if (staffError) throw staffError;
+      if ((staff ?? []).length !== teamSize) throw new Error("One or more team members are inactive; update the Team Master.");
+      const { data: incentiveRules, error: rulesError } = await admin.from("company_settings")
+        .select("incentive_single_threshold,incentive_single_rate,incentive_team_threshold,incentive_team_rate").limit(1).maybeSingle();
       if (rulesError) throw rulesError;
-      const threshold = Number(body.threshold_films ?? (teamSize === 2 ? incentiveRules?.incentive_team_threshold ?? 60 : incentiveRules?.incentive_single_threshold ?? 1));
-      const rate = Number(body.rate_per_film ?? (teamSize === 2 ? incentiveRules?.incentive_team_rate ?? 7 : incentiveRules?.incentive_single_rate ?? 10));
+      const threshold = Number(body.threshold_films ?? (teamSize > 1 ? incentiveRules?.incentive_team_threshold ?? 60 : incentiveRules?.incentive_single_threshold ?? 0));
+      const rate = Number(body.rate_per_film ?? (teamSize > 1 ? incentiveRules?.incentive_team_rate ?? 7 : incentiveRules?.incentive_single_rate ?? 10));
       if (!Number.isInteger(threshold) || threshold < 0 || threshold > 100000 || !Number.isFinite(rate) || rate < 0 || rate > 100000) throw new Error("Owner-defined threshold and rate must be valid non-negative values.");
-      const dailyCounts = await Promise.all(staff!.map(async (person) => {
-        const { data: priorRows, error: priorError } = await admin.from("incentive_entries")
-          .select("film_quantity").eq("employee_id", person.id).eq("incentive_date", incentiveDate);
-        if (priorError) throw priorError;
-        return (priorRows ?? []).reduce((sum: number, row: any) => sum + Number(row.film_quantity || 0), 0);
-      }));
-      const priorDailyFilms = dailyCounts.length ? Math.max(...dailyCounts) : 0;
+      const { data: priorRows, error: priorError } = await admin.from("incentive_entries")
+        .select("incentive_batch_id,film_quantity").eq("team_id", teamId).eq("incentive_date", incentiveDate);
+      if (priorError) throw priorError;
+      const batchTotals = new Map<string, number>();
+      for (const row of priorRows ?? []) {
+        const key = row.incentive_batch_id ?? "legacy-" + String(row.film_quantity);
+        if (!batchTotals.has(key)) batchTotals.set(key, Number(row.film_quantity || 0));
+      }
+      const priorDailyFilms = [...batchTotals.values()].reduce((sum, n) => sum + n, 0);
       const eligibleFilms = Math.max(0, priorDailyFilms + filmQuantity - threshold) - Math.max(0, priorDailyFilms - threshold);
       const amount = eligibleFilms * rate;
       const job = optionalText(body.job_reference, 120);
       const customer = optionalText(body.customer_site, 160);
-      const remarks = [job ? "Job: " + job : null, customer ? "Customer/Site: " + customer : null]
-        .filter(Boolean).join(" | ") || null;
+      const remarks = [ "Team: " + team.team_name, job ? "Job: " + job : null, customer ? "Customer/Site: " + customer : null ]
+        .filter(Boolean).join(" | ");
       const incentiveBatchId = crypto.randomUUID();
       const records = staff!.map((person) => ({
-        incentive_batch_id: incentiveBatchId,
-        employee_id: person.id,
-        incentive_date: incentiveDate,
-        team_size: teamSize,
-        film_quantity: filmQuantity,
-        eligible_film_quantity: eligibleFilms,
-        rate_per_film: rate,
-        threshold_films: threshold,
-        incentive_amount: amount,
-        approval_status: "Draft",
-        remarks,
+        incentive_batch_id: incentiveBatchId, team_id: teamId, employee_id: person.id,
+        incentive_date: incentiveDate, team_size: teamSize, film_quantity: filmQuantity,
+        eligible_film_quantity: eligibleFilms, rate_per_film: rate, threshold_films: threshold,
+        incentive_amount: amount, approval_status: "Draft", remarks,
       }));
-      const { data, error } = await admin.from("incentive_entries")
-        .insert(records).select("*,employees(employee_code,full_name)");
+      const { data, error } = await admin.from("incentive_entries").insert(records).select("*,employees(employee_code,full_name)");
       if (error) throw error;
       return json({ success: true, incentives: data ?? [], batch_id: incentiveBatchId, eligible_films: eligibleFilms,
         per_person_amount: amount, team_total: amount * teamSize }, 201);
