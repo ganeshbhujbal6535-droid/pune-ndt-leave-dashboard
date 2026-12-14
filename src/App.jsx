@@ -594,7 +594,7 @@ function RTReportsWorkspace({client}){
     ["Hole Type",r.hole_type],
     ["Essential Hole",r.essential_hole],
     ["SOD",mm(r.sod_mm)],
-    ["IQI Place On",r.iqis_placement||r.iqi_placement],
+    ["IQI Place On",r.iqi_placement||r.iqis_placement],
     ["Density",densityRange],
     ["Source Size",mm(r.source_size_mm)],
     ["No. of Exposures",r.no_of_exposures],
