@@ -1270,39 +1270,37 @@ Deno.serve(async (req: Request) => {
       if (stockError) throw stockError;
       if (movementError) throw movementError;
       const filmStock = (stock ?? []).map((item: any) => {
-        const balance = Number(item.opening_sheets) + (movements ?? []).filter((m: any) => m.film_stock_item_id === item.id)
-          .reduce((sum: number, m: any) => sum + (["Receipt","Adjustment In"].includes(m.movement_type) ? Number(m.quantity_sheets) : -Number(m.quantity_sheets)), 0);
-        return { ...item, available_sheets: balance, available_packets: Math.floor(balance / Number(item.sheets_per_packet)) };
+        const balance = Number(item.opening_area_sq_in ?? 0) + (movements ?? []).filter((m: any) => m.film_stock_item_id === item.id)
+          .reduce((sum: number, m: any) => sum + (["Receipt","Adjustment In"].includes(m.movement_type) ? Number(m.quantity_area_sq_in ?? 0) : -Number(m.quantity_area_sq_in ?? 0)), 0);
+        return { ...item, available_area_sq_in: balance, available_raw_sheets: Math.floor(balance / 180) };
       });
       return json({ success: true, programs: programs ?? [], film_stock: filmStock });
     }
 
     if (action === "film_stock_item_save") {
-      const filmSize = requiredText(body.film_size, "Film size", 40);
-      const sheetsPerPacket = Number(body.sheets_per_packet ?? 100);
+      const filmSize = '12" x 15"';
       const openingSheets = Number(body.opening_sheets ?? 0);
-      const reorderSheets = Number(body.reorder_sheets ?? 0);
-      if (!Number.isInteger(sheetsPerPacket) || sheetsPerPacket < 1 || !Number.isInteger(openingSheets) || openingSheets < 0 || !Number.isInteger(reorderSheets) || reorderSheets < 0) throw new Error("Film stock quantities must be valid whole sheets.");
+      if (!Number.isInteger(openingSheets) || openingSheets < 0) throw new Error("Raw Film sheet quantity must be a non-negative whole number.");
       const { data: existing, error: existingError } = await admin.from("film_stock_items").select("id").eq("film_size", filmSize).maybeSingle();
       if (existingError) throw existingError;
-      if (existing) throw new Error("This film size already exists. Use Receipt to add packets; opening stock cannot be overwritten.");
+      if (existing) throw new Error("Raw Film Stock 12 x 15 already exists. Use Add Receipt to increase stock.");
       const { data, error } = await admin.from("film_stock_items").insert({
-        film_size: filmSize, sheets_per_packet: sheetsPerPacket, opening_sheets: openingSheets,
-        reorder_sheets: reorderSheets, is_active: true, notes: optionalText(body.notes, 500),
+        film_size: filmSize, sheets_per_packet: 1, opening_sheets: 0, reorder_sheets: 0,
+        opening_area_sq_in: openingSheets * 180, reorder_area_sq_in: 0, is_active: true, notes: optionalText(body.notes, 500),
       }).select("*").single();
       if (error) throw error;
       return json({ success: true, item: data });
     }
 
     if (action === "film_stock_receipt") {
-      const filmSize = requiredText(body.film_size, "Film size", 40);
-      const packets = Number(body.packets);
-      if (!Number.isInteger(packets) || packets < 1) throw new Error("Enter packet quantity as a positive whole number.");
-      const { data: item, error: itemError } = await admin.from("film_stock_items").select("id,sheets_per_packet").eq("film_size", filmSize).eq("is_active", true).maybeSingle();
+      const filmSize = '12" x 15"';
+      const sheets = Number(body.sheets ?? body.packets);
+      if (!Number.isInteger(sheets) || sheets < 1) throw new Error("Enter Raw Film 12 x 15 sheet quantity as a positive whole number.");
+      const { data: item, error: itemError } = await admin.from("film_stock_items").select("id").eq("film_size", filmSize).eq("is_active", true).maybeSingle();
       if (itemError) throw itemError;
-      if (!item) throw new Error("Create this film size in Film Stock before receipt.");
+      if (!item) throw new Error('Create Raw Film Stock 12" x 15" before receipt.');
       const { data, error } = await admin.from("film_stock_movements").insert({
-        film_stock_item_id: item.id, movement_type: "Receipt", quantity_sheets: packets * Number(item.sheets_per_packet),
+        film_stock_item_id: item.id, movement_type: "Receipt", quantity_sheets: 0, quantity_area_sq_in: sheets * 180,
         movement_date: validDate(body.movement_date, "Receipt Date", true), remarks: optionalText(body.remarks, 500), created_by: authData.user.id,
       }).select("*").single();
       if (error) throw error;
