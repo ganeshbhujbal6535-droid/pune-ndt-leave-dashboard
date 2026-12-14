@@ -1621,7 +1621,7 @@ Deno.serve(async (req: Request) => {
         acceptance_criteria: optionalText(body.acceptance_criteria, 160), technique: optionalText(body.technique, 40),
         source_type: optionalText(body.source_type, 40), source_activity: optionalText(body.source_activity, 40),
         sfd_mm: sfd, film_type: optionalText(body.film_type, 30),
-        iqi_type: optionalText(body.iqi_type, 80), iqis_placement: optionalText(body.iqi_placement, 60),
+        iqi_type: optionalText(body.iqi_type, 80), iqi_placement: optionalText(body.iqi_placement, 60),
         density_min: densityMin,
         density_max: densityMax,
         sensitivity: optionalText(body.sensitivity, 120), exposure_details: optionalText(body.exposure_details, 120),
