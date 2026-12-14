@@ -1301,7 +1301,7 @@ Deno.serve(async (req: Request) => {
       const rawItem = (item ?? []).find((x: any) => x.film_size.toLowerCase().replace(/[^0-9x]/g, "") === "12x15");
       if (!rawItem) throw new Error('Create Raw Film Stock 12" x 15" before receipt.');
       const { data, error } = await admin.from("film_stock_movements").insert({
-        film_stock_item_id: rawItem.id, movement_type: "Receipt", quantity_sheets: 0, quantity_area_sq_in: sheets * 180,
+        film_stock_item_id: rawItem.id, movement_type: "Receipt", quantity_sheets: sheets, quantity_area_sq_in: sheets * 180,
         movement_date: validDate(body.movement_date, "Receipt Date", true), remarks: optionalText(body.remarks, 500), created_by: authData.user.id,
       }).select("*").single();
       if (error) throw error;
