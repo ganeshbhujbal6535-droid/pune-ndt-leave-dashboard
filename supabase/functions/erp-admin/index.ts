@@ -1281,7 +1281,7 @@ Deno.serve(async (req: Request) => {
       const filmSize = '12" x 15"';
       const openingSheets = Number(body.opening_sheets ?? 0);
       if (!Number.isInteger(openingSheets) || openingSheets < 0) throw new Error("Raw Film sheet quantity must be a non-negative whole number.");
-      const { data: existing, error: existingError } = await admin.from("film_stock_items").select("id").eq("film_size", filmSize).maybeSingle();
+      const { data: existing, error: existingError } = await admin.from("film_stock_items").select("id,film_size").eq("is_active", true);
       if (existingError) throw existingError;
       if (existing) throw new Error("Raw Film Stock 12 x 15 already exists. Use Add Receipt to increase stock.");
       const { data, error } = await admin.from("film_stock_items").insert({
@@ -1296,11 +1296,12 @@ Deno.serve(async (req: Request) => {
       const filmSize = '12" x 15"';
       const sheets = Number(body.sheets ?? body.packets);
       if (!Number.isInteger(sheets) || sheets < 1) throw new Error("Enter Raw Film 12 x 15 sheet quantity as a positive whole number.");
-      const { data: item, error: itemError } = await admin.from("film_stock_items").select("id").eq("film_size", filmSize).eq("is_active", true).maybeSingle();
+      const { data: item, error: itemError } = await admin.from("film_stock_items").select("id,film_size").eq("is_active", true);
       if (itemError) throw itemError;
-      if (!item) throw new Error('Create Raw Film Stock 12" x 15" before receipt.');
+      const rawItem = (item ?? []).find((x: any) => x.film_size.toLowerCase().replace(/[^0-9x]/g, "") === "12x15");
+      if (!rawItem) throw new Error('Create Raw Film Stock 12" x 15" before receipt.');
       const { data, error } = await admin.from("film_stock_movements").insert({
-        film_stock_item_id: item.id, movement_type: "Receipt", quantity_sheets: 0, quantity_area_sq_in: sheets * 180,
+        film_stock_item_id: rawItem.id, movement_type: "Receipt", quantity_sheets: 0, quantity_area_sq_in: sheets * 180,
         movement_date: validDate(body.movement_date, "Receipt Date", true), remarks: optionalText(body.remarks, 500), created_by: authData.user.id,
       }).select("*").single();
       if (error) throw error;
