@@ -656,7 +656,7 @@ function RTReportsWorkspace({client}){
    {reportSelect("Shooting Sketch","shooting_sketch",gpe.shooting_sketch,v=>setG("shooting_sketch",v))}
    <label>Performed By<input style={field} value={gpe.performed_by} onChange={e=>setG("performed_by",e.target.value)}/></label>
    <label>Performed By NDE Level<input style={field} value={gpe.performed_by_level} onChange={e=>setG("performed_by_level",e.target.value)}/></label>
-   <label>Reviewed By<input style={field} value={gpe.reviewed_by} onChange={e=>setG("reviewed_by",e.target.value)}/></label>
+   <label>Reviewed By<input style={field} value={gpe.reviewed_by_name} onChange={e=>setG("reviewed_by_name",e.target.value)}/></label>
    <label>Reviewed By NDE Level<input style={field} value={gpe.reviewed_by_level} onChange={e=>setG("reviewed_by_level",e.target.value)}/></label>
    <label>PNS Format No.<input style={field} value={gpe.format_number} onChange={e=>setG("format_number",e.target.value)}/></label>
    <label>Format Revision<input style={field} value={gpe.format_revision} onChange={e=>setG("format_revision",e.target.value)}/></label></div></section>
