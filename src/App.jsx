@@ -538,12 +538,12 @@ function RTReportsWorkspace({client}){
   ["report_type","Report Format"],["customer_film_rate","Customer-wise Film Rate (add rate label/value)"],["acceptance_standard","Acceptance Standard"],["observation","Observation"],
   ["result","Result"],["iqi_sensitivity","IQI-wise Sensitivity"],["exposure_technique","Exposure Technique"],
   ["extent_of_rt","Extent of RT"],["welding_technique","Welding Technique"],["iqi_selection","IQI Selection"],
-  ["examination_code","Examination Code"],["source_type","Radiation Source"],["film_type","Film Type"],
+  ["examination_code","Examination Code"],["technique","RT Technique"],["shooting_sketch","Shooting Sketch"],["source_type","Radiation Source"],["film_type","Film Brand & Type"],
   ["iqi_placement","IQI Placement"],["viewing_type","Type of Viewing"],["surface_condition","Surface Condition"],
   ["walls_viewed","Walls Viewed"],["location_marker","Location Marker"],["backscatter","Backscatter"],
   ["wire_type","Wire Type"],["essential_wire","Essential Wire"],["hole_type","Hole Type"],["essential_hole","Essential Hole"]
  ];
- const defaults={report_type:["EN","U-Stamp","IBR","Non-U Stamp","N-IBR"],acceptance_standard:["ASME Section VIII, Division 1","ASME B31.3","EN ISO 5817 Level B","IBR","Project Specification"],observation:["NSI","Porosity","Cluster Porosity","Linear Indication","Lack of Fusion","Lack of Penetration","Crack","Other"],result:["Pending Review","Accept","Reject","Repair / Reshoot","Not Interpretable"],iqi_sensitivity:["2T","2-2T","1T","As per approved procedure"],exposure_technique:["SWSI","DWSI","DWDI","Panoramic"],extent_of_rt:["FULL","100%","Spot","Random","As per drawing"],welding_technique:["GTAW","SMAW","GMAW","FCAW","SAW"],iqi_selection:["ASME 10E","ASME 10","EN ISO Wire IQI","Hole Type IQI","As per approved procedure"],examination_code:["ASME Section V, Article 2","EN ISO 17636-1","IBR","Project Procedure"],source_type:["Ir-192","Se-75","Co-60","X-ray","Other"],film_type:["D5","D7","D4","Other"],iqi_placement:["Source Side","Film Side","As per approved procedure"],viewing_type:["Double Wall","Single Wall"],surface_condition:["As Welded","Ground","Other"],walls_viewed:["Double","Single"],location_marker:["Source Side","Film Side"],backscatter:["To be Used","Not Used"],wire_type:["ASTM E747","EN ISO 19232"],essential_wire:["1T","2T","3T","As per code"],hole_type:["ASTM E1025","EN ISO 19232"],essential_hole:["1T","2T","3T","As per code"]};
+ const defaults={report_type:["EN","U-Stamp","IBR","Non-U Stamp","N-IBR"],acceptance_standard:["ASME Section VIII, Division 1","ASME B31.3","EN ISO 5817 Level B","IBR","Project Specification"],observation:["NSI","Porosity","Cluster Porosity","Linear Indication","Lack of Fusion","Lack of Penetration","Crack","Other"],result:["Pending Review","Accept","Reject","Repair / Reshoot","Not Interpretable"],iqi_sensitivity:["2T","2-2T","1T","As per approved procedure"],exposure_technique:["SWSI","DWSI","DWDI","Panoramic"],extent_of_rt:["FULL","100%","Spot","Random","As per drawing"],welding_technique:["GTAW","SMAW","GMAW","FCAW","SAW"],iqi_selection:["ASME 10E","ASME 10","EN ISO Wire IQI","Hole Type IQI","As per approved procedure"],examination_code:["ASME Section V, Article 2","EN ISO 17636-1","IBR","Project Procedure"],technique:["SWSI","DWSI","DWDI","Panoramic","Other"],shooting_sketch:["SWSI-Panoramic","SWSI","DWSI","DWDI","DWD (Super-Imposed)"],source_type:["Ir-192","Se-75","Co-60","X-ray","Other"],film_type:["Agfa-D5","Lasser D5","Lasser D7","D5","D7","D4","Other"],iqi_placement:["Source Side","Film Side","As per approved procedure"],viewing_type:["Double Wall","Single Wall"],surface_condition:["As Welded","Ground","Other"],walls_viewed:["Double","Single"],location_marker:["Source Side","Film Side"],backscatter:["To be Used","Not Used"],wire_type:["ASTM E747","EN ISO 19232"],essential_wire:["1T","2T","3T","As per code"],hole_type:["ASTM E1025","EN ISO 19232"],essential_hole:["1T","2T","3T","As per code"]};
  const dropdownValues=k=>[...new Set([...(defaults[k]||[]),...dropdownOptions.filter(x=>x.field_key===k&&x.is_active).map(x=>x.option_value)])];
  const reportSelect=(name,key,value,onChange)=><label>{name}<select style={field} value={value||""} onChange={e=>onChange(e.target.value)}><option value="">Select / Manual entry</option>{dropdownValues(key).map(x=><option key={x}>{x}</option>)}</select></label>;
  async function addDropdownValue(e){e.preventDefault();if(!newDropdownValue.trim())return;try{await call("rt_dropdown_save",{field_key:newDropdownField,option_value:newDropdownValue.trim()});const d=await call("rt_dropdown_list");setDropdownOptions(d.options||[]);setNewDropdownValue("");setNotice("Dropdown value saved.");}catch(err){setNotice("Dropdown value save failed: "+err.message);}}
@@ -632,19 +632,19 @@ function RTReportsWorkspace({client}){
    <label>RT Procedure No.<input style={field} value={gpe.rt_procedure_number} onChange={e=>setG("rt_procedure_number",e.target.value)}/></label>
    {reportSelect("Welding Technique","welding_technique",gpe.welding_technique,v=>setG("welding_technique",v))}
    {reportSelect("Extent of RT","extent_of_rt",gpe.extent_of_rt,v=>setG("extent_of_rt",v))}
-   <label>Type of Viewing<input style={field} value={gpe.viewing_type} onChange={e=>setG("viewing_type",e.target.value)}/></label>
-   <label>Surface Condition<input style={field} value={gpe.surface_condition} onChange={e=>setG("surface_condition",e.target.value)}/></label>
-   <label>No. of Walls Viewed<input style={field} value={gpe.walls_viewed} onChange={e=>setG("walls_viewed",e.target.value)}/></label>
+   {reportSelect("Type of Viewing","viewing_type",gpe.viewing_type,v=>setG("viewing_type",v))}
+   {reportSelect("Surface Condition","surface_condition",gpe.surface_condition,v=>setG("surface_condition",v))}
+   {reportSelect("No. of Walls Viewed","walls_viewed",gpe.walls_viewed,v=>setG("walls_viewed",v))}
    <label>Material Thickness (mm)<input style={field} value={gpe.material_thickness_mm} onChange={e=>setG("material_thickness_mm",e.target.value)}/></label>
    <label>Weld Thickness (mm)<input style={field} value={gpe.weld_thickness_mm} onChange={e=>setG("weld_thickness_mm",e.target.value)}/></label>
    <label>Weld Reinforcement (mm)<input style={field} value={gpe.weld_reinforcement_mm} onChange={e=>setG("weld_reinforcement_mm",e.target.value)}/></label>
    {reportSelect("Exposure Technique","exposure_technique",gpe.exposure_technique,v=>setG("exposure_technique",v))}
-   <label>Location Marker<input style={field} value={gpe.location_marker} onChange={e=>setG("location_marker",e.target.value)}/></label>
-   <label>Backscatter B<input style={field} value={gpe.backscatter} onChange={e=>setG("backscatter",e.target.value)}/></label>
-   <label>Wire Type<input style={field} value={gpe.wire_type} onChange={e=>setG("wire_type",e.target.value)}/></label>
-   <label>Essential Wire<input style={field} value={gpe.essential_wire} onChange={e=>setG("essential_wire",e.target.value)}/></label>
-   <label>Hole Type<input style={field} value={gpe.hole_type} onChange={e=>setG("hole_type",e.target.value)}/></label>
-   <label>Essential Hole<input style={field} value={gpe.essential_hole} onChange={e=>setG("essential_hole",e.target.value)}/></label>
+   {reportSelect("Location Marker","location_marker",gpe.location_marker,v=>setG("location_marker",v))}
+   {reportSelect("Backscatter B","backscatter",gpe.backscatter,v=>setG("backscatter",v))}
+   {reportSelect("Wire Type","wire_type",gpe.wire_type,v=>setG("wire_type",v))}
+   {reportSelect("Essential Wire","essential_wire",gpe.essential_wire,v=>setG("essential_wire",v))}
+   {reportSelect("Hole Type","hole_type",gpe.hole_type,v=>setG("hole_type",v))}
+   {reportSelect("Essential Hole","essential_hole",gpe.essential_hole,v=>setG("essential_hole",v))}
    <label>No. of Exposures<input style={field} value={gpe.no_of_exposures} onChange={e=>setG("no_of_exposures",e.target.value)}/></label>
    <label>No. of Films / Cassettes<input style={field} value={gpe.no_of_films_cassettes} onChange={e=>setG("no_of_films_cassettes",e.target.value)}/></label>
    <label>Source Size (mm)<input style={field} value={gpe.source_size_mm} onChange={e=>setG("source_size_mm",e.target.value)}/></label>
@@ -653,7 +653,7 @@ function RTReportsWorkspace({client}){
    <label>Lead Screen F&B (mm)<input style={field} value={gpe.lead_screen_front_back_mm} onChange={e=>setG("lead_screen_front_back_mm",e.target.value)}/></label>
    <label>Material Specification<input style={field} value={gpe.material_specification} onChange={e=>setG("material_specification",e.target.value)}/></label>
    <label>Welder Name & ID<input style={field} value={gpe.welder_name_id} onChange={e=>setG("welder_name_id",e.target.value)}/></label>
-   <label>Shooting Sketch<input style={field} value={gpe.shooting_sketch} onChange={e=>setG("shooting_sketch",e.target.value)}/></label>
+   {reportSelect("Shooting Sketch","shooting_sketch",gpe.shooting_sketch,v=>setG("shooting_sketch",v))}
    <label>Performed By<input style={field} value={gpe.performed_by} onChange={e=>setG("performed_by",e.target.value)}/></label>
    <label>Performed By NDE Level<input style={field} value={gpe.performed_by_level} onChange={e=>setG("performed_by_level",e.target.value)}/></label>
    <label>Reviewed By<input style={field} value={gpe.reviewed_by} onChange={e=>setG("reviewed_by",e.target.value)}/></label>
@@ -662,11 +662,11 @@ function RTReportsWorkspace({client}){
    <label>Format Revision<input style={field} value={gpe.format_revision} onChange={e=>setG("format_revision",e.target.value)}/></label></div></section>
   <section className="panel"><h3 style={{marginTop:0}}>Code, Technique & Exposure Details</h3><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
    {reportSelect("Examination Code","examination_code",code,setCode)}{reportSelect("Acceptance Standard","acceptance_standard",acceptance,setAcceptance)}{label("Edition / Year",edition,setEdition)}
-   {selectField("Technique",technique,setTechnique,["SWSI","DWSI","DWDI","Panoramic","Other"])}
-   {selectField("Radiation Source",source,setSource,["Ir-192","Se-75","Co-60","X-ray","Other"])}
+   {reportSelect("Technique","technique",technique,setTechnique)}
+   {reportSelect("Radiation Source","source_type",source,setSource)}
    {numField("Source Activity (Ci)",activity,setActivity)}{numField("SFD (mm)",sfd,setSfd)}
-   {selectField("Film Type",film,setFilm,["D5","D7","D4","Other"])}
-   {reportSelect("IQI Selection","iqi_selection",iqi,setIqi)}{selectField("IQI Placement",iqiPlacement,setIqiPlacement,["Source Side","Film Side","As per approved procedure"])}
+   {reportSelect("Film Brand & Type","film_type",film,setFilm)}
+   {reportSelect("IQI Selection","iqi_selection",iqi,setIqi)}{reportSelect("IQI Placement","iqi_placement",iqiPlacement,setIqiPlacement)}
    {numField("Density Minimum",densityMin,setDensityMin)}{numField("Density Maximum",densityMax,setDensityMax)}{reportSelect("IQI-wise Sensitivity","iqi_sensitivity",sensitivity,setSensitivity)}{numField("Exposure Time (min)",exposure,setExposure)}
    {label("Interpreter Name",interpreter,setInterpreter)}{selectField("Qualification",level,setLevel,["ASNT Level II","ASNT Level III","Other / As authorized"])}
   </div><p className="muted">Code, acceptance criteria, IQI selection, density limits and sensitivity are entered as report data. The software does not automatically validate code compliance.</p></section>
