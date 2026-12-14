@@ -1537,8 +1537,17 @@ Deno.serve(async (req: Request) => {
         quality_status: qualityMap[f.quality] ?? "Review",
         defect_type: optionalText(f.defect, 160), defect_location: optionalText(f.location, 160),
         disposition: resultMap[f.result] ?? "Pending", remarks: optionalText(f.remarks, 500),
+        spot: optionalText(f.spot, 40), sensitivity: optionalText(f.sensitivity, 120),
+        diqi: f.diqi === "" || f.diqi == null ? null : Number(f.diqi),
+        density_min: f.density_min === "" || f.density_min == null ? null : Number(f.density_min),
+        density_max: f.density_max === "" || f.density_max == null ? null : Number(f.density_max),
+        observation: optionalText(f.observation, 160), film_size: optionalText(f.film_size, 40),
+        radiograph_identification: optionalText(f.radiograph_identification, 200),
       }));
-      if (cleanFilms.some((f: any) => f.density !== null && (!Number.isFinite(f.density) || f.density < 0))) throw new Error("Film density must be a valid non-negative number.");
+      if (cleanFilms.some((f: any) =>
+        [f.density, f.diqi, f.density_min, f.density_max].some((v: number | null) => v !== null && (!Number.isFinite(v) || v < 0)) ||
+        (f.density_min !== null && f.density_max !== null && f.density_max < f.density_min)
+      )) throw new Error("Film density, DIQI and density range values must be valid non-negative numbers.");
       const { data: report, error: reportError } = await admin.from("rt_reports").insert({
         report_number: reportNumber, report_date: reportDate, report_type: ["EN","U-Stamp","Non-U Stamp"].includes(body.report_type) ? body.report_type : "U-Stamp", job_id: jobId, customer_id: customer.id,
         site_id: site?.id ?? null, drawing_number: optionalText(body.drawing_number, 100),
