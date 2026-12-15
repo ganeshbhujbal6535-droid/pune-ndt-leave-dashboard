@@ -9,6 +9,8 @@ export default function EmployeePortal({ client, onSignOut }) {
   const [exposures, setExposures] = useState("");
   const [notice, setNotice] = useState("");
   const [requests, setRequests] = useState([]);
+  const [programs, setPrograms] = useState([]);
+  const [actuals, setActuals] = useState({});
   const [leave, setLeave] = useState({ leave_type: "CL", start_date: "", end_date: "", reason: "" });
 
   const call = useCallback(async (action, extra = {}) => {
@@ -17,6 +19,14 @@ export default function EmployeePortal({ client, onSignOut }) {
     if (!data?.success) throw new Error(data?.error || "Request failed");
     return data;
   }, [client]);
+
+  const loadPrograms = useCallback(async () => {
+    const data = await call("work_program_list");
+    setPrograms(data.programs || []);
+    const map = {};
+    (data.submissions || []).forEach(x => { map[x.film_line_id] = x; });
+    setActuals(map);
+  }, [call]);
 
   const loadLeaves = useCallback(async () => {
     const data = await call("leave_list");
@@ -33,7 +43,8 @@ export default function EmployeePortal({ client, onSignOut }) {
 
   useEffect(() => {
     if (tab === "leave" && employee) loadLeaves().catch(e => setNotice(e.message));
-  }, [tab, employee, loadLeaves]);
+    if (tab === "work" && employee) loadPrograms().catch(e => setNotice(e.message));
+  }, [tab, employee, loadLeaves, loadPrograms]);
 
   const totalDays = useMemo(() => {
     if (!leave.start_date || !leave.end_date || leave.end_date < leave.start_date) return 0;
@@ -68,6 +79,16 @@ export default function EmployeePortal({ client, onSignOut }) {
     finally { setBusy(false); }
   }
 
+  async function saveActual(program, line, submit) {
+    setBusy(true); setNotice("");
+    try {
+      const result = await call("work_actual_save", { program_id: program.id, line_id: line.id, actual_quantity: Number(actuals[line.id]?.actual_quantity), submit });
+      setActuals(p => ({ ...p, [line.id]: result.submission }));
+      setNotice(result.message);
+    } catch (e) { setNotice(e.message); }
+    finally { setBusy(false); }
+  }
+
   async function submitLeave(e) {
     e.preventDefault();
     if (!totalDays) return setNotice("From Date आणि To Date तपासा.");
@@ -91,9 +112,10 @@ export default function EmployeePortal({ client, onSignOut }) {
       <button className="secondary" onClick={onSignOut}><LogOut size={16}/> Logout</button>
     </header>
 
-    <nav style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, margin: "12px 0" }}>
+    <nav style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, margin: "12px 0" }}>
       <button className={tab === "attendance" ? "" : "secondary"} onClick={() => setTab("attendance")}>Attendance</button>
       <button className={tab === "leave" ? "" : "secondary"} onClick={() => setTab("leave")}><CalendarDays size={16}/> Leave</button>
+      <button className={tab === "work" ? "" : "secondary"} onClick={() => setTab("work")}>My RT Work</button>
     </nav>
 
     {notice && <section className="panel" role="status" style={{ marginBottom: 12 }}>{notice}</section>}
@@ -127,6 +149,18 @@ export default function EmployeePortal({ client, onSignOut }) {
               {r.approval_remarks && <p style={{ margin: "6px 0 0" }}>Owner Remark: {r.approval_remarks}</p>}
             </article>)}
           </section>
-        </section>}
+        </section> :
+      <section className="panel" style={{ display: "grid", gap: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><h2>My RT Work Program</h2><button className="secondary" onClick={() => loadPrograms().catch(e => setNotice(e.message))}>Refresh</button></div>
+        {programs.length === 0 ? <p className="muted">सध्या तुम्हाला RT Work Program Assign केलेला नाही.</p> : programs.map(program => <article key={program.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--border,#ddd)" }}>
+          <h3>{program.program_number} · {program.program_date}</h3><div>{program.activity} · {program.equipment_serial_number}</div><small className="muted">Source: {program.source_activity_ci} Ci · {program.status}</small>
+          {(program.work_program_film_lines || []).map(line => { const actual = actuals[line.id] || {}; const locked = actual.status === "Approved"; return <div key={line.id} style={{ border: "1px solid var(--border,#ddd)", borderRadius: 10, padding: 12, marginTop: 10 }}>
+            <strong>{line.customers?.customer_name || "Company"} · {line.film_size}</strong><div className="muted">Plant Qty: {line.plant_quantity} · Planned Films: {line.planned_quantity}</div>
+            <label>Actual Exposed Quantity<input style={field} type="number" min="0" max={line.planned_quantity} disabled={locked || busy} value={actual.actual_quantity ?? ""} onChange={e => setActuals(p => ({ ...p, [line.id]: { ...p[line.id], actual_quantity: e.target.value } }))} /></label>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}><button className="secondary" disabled={locked || busy || actual.actual_quantity === undefined || actual.actual_quantity === ""} onClick={() => saveActual(program,line,false)}>Save Draft</button><button disabled={locked || busy || actual.actual_quantity === undefined || actual.actual_quantity === ""} onClick={() => saveActual(program,line,true)}>Submit for Approval</button></div>
+            <small className="muted">Status: {actual.status || "Not Entered"}{locked ? " · Employee Edit Locked" : actual.status === "Pending" ? " · Edit allowed until approval" : ""}</small>
+          </div>; })}
+        </article>) }
+      </section>}
   </main>;
 }
