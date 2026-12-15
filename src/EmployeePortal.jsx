@@ -158,7 +158,7 @@ export default function EmployeePortal({ client, onSignOut }) {
             <strong>{line.customers?.customer_name || "Company"} · {line.film_size}</strong><div className="muted">Plant Qty: {line.plant_quantity} · Planned Films: {line.planned_quantity}</div>
             <label>Actual Exposed Quantity<input style={field} type="number" min="0" max={line.planned_quantity} disabled={locked || busy} value={actual.actual_quantity ?? ""} onChange={e => setActuals(p => ({ ...p, [line.id]: { ...p[line.id], actual_quantity: e.target.value } }))} /></label>
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}><button className="secondary" disabled={locked || busy || actual.actual_quantity === undefined || actual.actual_quantity === ""} onClick={() => saveActual(program,line,false)}>Save Draft</button><button disabled={locked || busy || actual.actual_quantity === undefined || actual.actual_quantity === ""} onClick={() => saveActual(program,line,true)}>Submit for Approval</button></div>
-            <small className="muted">Status: {actual.status || "Not Entered"}{locked ? " · Employee Edit Locked" : actual.status === "Pending" ? " · Edit allowed until approval" : ""}</small>
+            <small className="muted">Status: {actual.status || "Not Entered"}{locked ? " · Employee Edit Locked" : actual.status === "Pending" ? " · Edit allowed until approval" : ""}</small>{actual.owner_remarks && <small className="muted">Owner Remark: {actual.owner_remarks}</small>}
           </div>; })}
         </article>) }
       </section>}
