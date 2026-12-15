@@ -777,7 +777,12 @@ Deno.serve(async (req: Request) => {
           attendance_records: (attendance ?? []).length });
       }
 
-      const basicSalary = Number(body.basic_salary ?? employee.basic_salary ?? employee.fixed_monthly_salary ?? 0);\n      const monthlyAllowance = Number(body.monthly_allowance ?? employee.monthly_allowance ?? 0);\n      const foodAllowanceRate = Number(body.food_allowance_rate ?? employee.food_allowance_per_day ?? 0);\n      const foodAllowanceDays = (attendance ?? []).reduce((sum, row) => sum + (["Present", "Half Day"].includes(row.attendance_status) ? 1 : 0), 0);\n      const foodAllowanceAmount = foodAllowanceDays * foodAllowanceRate;\n      const fixedSalary = basicSalary + monthlyAllowance;
+      const basicSalary = Number(body.basic_salary ?? employee.basic_salary ?? employee.fixed_monthly_salary ?? 0);
+      const monthlyAllowance = Number(body.monthly_allowance ?? employee.monthly_allowance ?? 0);
+      const foodAllowanceRate = Number(body.food_allowance_rate ?? employee.food_allowance_per_day ?? 0);
+      const foodAllowanceDays = (attendance ?? []).reduce((sum, row) => sum + (["Present", "Half Day"].includes(row.attendance_status) ? 1 : 0), 0);
+      const foodAllowanceAmount = foodAllowanceDays * foodAllowanceRate;
+      const fixedSalary = basicSalary + monthlyAllowance;
       const overtimeRate = Number(body.overtime_rate ?? 0);
       const advanceRecovery = Number(body.advance_recovery ?? 0);
       const pf = Number(body.pf_deduction ?? 0), esi = Number(body.esi_deduction ?? 0);
