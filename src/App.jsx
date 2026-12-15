@@ -514,13 +514,14 @@ function RTReportsWorkspace({client}){
 
 
 function WorkProgramWorkspace({client}){
- const [employees,setEmployees]=useState([]),[customers,setCustomers]=useState([]),[programs,setPrograms]=useState([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
+ const [employees,setEmployees]=useState([]),[customers,setCustomers]=useState([]),[programs,setPrograms]=useState([]),[filmStock,setFilmStock]=useState([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
+  const [stockSheets,setStockSheets]=useState(""),[stockDate,setStockDate]=useState(new Date().toLocaleDateString("en-CA")),[stockRemarks,setStockRemarks]=useState("");
  const today=new Date().toLocaleDateString("en-CA");
  const [form,setForm]=useState({program_date:today,activity:"Radiography Testing",source_activity_ci:"",equipment_serial_number:"",operator_mode:"Single",operators:[],remarks:""});
  const [lines,setLines]=useState([{customer_name:"",film_size:'3" x 5"',plant_quantity:"1",planned_quantity:"1",exposed_quantity:"0"}]);
  const [exposureEdits,setExposureEdits]=useState({});
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
- async function load(){setLoading(true);try{const [e,c,p]=await Promise.all([call("employee_list"),call("customer_list"),call("work_program_list")]);setEmployees((e.employees||[]).filter(x=>x.employment_status==="Active"));setCustomers(c.customers||[]);setPrograms(p.programs||[]);setNotice("");}catch(e){setNotice("Work Program लोड झाले नाही: "+e.message);}finally{setLoading(false);}}
+ async function load(){setLoading(true);try{const [e,c,p]=await Promise.all([call("employee_list"),call("customer_list"),call("work_program_list")]);setEmployees((e.employees||[]).filter(x=>x.employment_status==="Active"));setCustomers(c.customers||[]);setPrograms(p.programs||[]);setFilmStock(p.film_stock||[]);setNotice("");}catch(e){setNotice("Work Program लोड झाले नाही: "+e.message);}finally{setLoading(false);}}
  useEffect(()=>{load();},[client]);
  function setLine(i,k,v){setLines(p=>p.map((x,n)=>n===i?{...x,[k]:v}:x));}
  function setField(k,v){setForm(p=>({...p,[k]:v}));}
