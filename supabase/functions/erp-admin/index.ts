@@ -28,7 +28,7 @@ const optionalText = (value: unknown, max = 500) => {
 };
 
 const employeeSelect =
-  "id,employee_code,full_name,mobile,designation,joining_date,weekly_off,fixed_monthly_salary,bank_name,bank_account_last4,ifsc_code,is_active";
+  "id,employee_code,full_name,mobile,designation,joining_date,weekly_off,fixed_monthly_salary,basic_salary,monthly_allowance,food_allowance_per_day,bank_name,bank_account_last4,ifsc_code,is_active";
 
 const validDate = (value: unknown, label: string, required = false) => {
   if (value == null || value === "") {
@@ -146,7 +146,7 @@ Deno.serve(async (req: Request) => {
         designation: row.designation ?? "",
         joining_date: row.joining_date ?? "",
         weekly_off: row.weekly_off ?? "Sunday",
-        fixed_monthly_salary: Number(row.fixed_monthly_salary ?? 0),
+        basic_salary: Number(row.basic_salary ?? row.fixed_monthly_salary ?? 0), monthly_allowance: Number(row.monthly_allowance ?? 0), food_allowance_per_day: Number(row.food_allowance_per_day ?? 0),
         bank_name: row.bank_name ?? "",
         bank_account_last4: row.bank_account_last4 ?? "",
         ifsc_code: row.ifsc_code ?? "",
@@ -162,14 +162,14 @@ Deno.serve(async (req: Request) => {
       const designation = optionalText(body.designation, 100);
       const joining_date = optionalText(body.joining_date, 10);
       const weekly_off = optionalText(body.weekly_off, 20) ?? "Sunday";
-      const fixed_monthly_salary = Math.max(0, Number(body.fixed_monthly_salary) || 0);
+      const basic_salary = Math.max(0, Number(body.basic_salary) || 0); const monthly_allowance = Math.max(0, Number(body.monthly_allowance) || 0); const food_allowance_per_day = Math.max(0, Number(body.food_allowance_per_day) || 0); const fixed_monthly_salary = basic_salary + monthly_allowance;
       const bank_name = optionalText(body.bank_name, 100);
       const bank_account_last4 = optionalText(body.bank_account_last4, 4);
       const ifsc_code = optionalText(body.ifsc_code, 11)?.toUpperCase() ?? null;
       if (bank_account_last4 && !/^\d{4}$/.test(bank_account_last4)) throw new Error("Bank account last four digits must be numeric.");
       if (ifsc_code && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc_code)) throw new Error("Invalid IFSC code.");
       const { data, error } = await admin.from("employees").insert({
-        employee_code, full_name, mobile, designation, joining_date, weekly_off, fixed_monthly_salary, bank_name, bank_account_last4, ifsc_code,
+        employee_code, full_name, mobile, designation, joining_date, weekly_off, fixed_monthly_salary, basic_salary, monthly_allowance, food_allowance_per_day, bank_name, bank_account_last4, ifsc_code,
       }).select(employeeSelect).single();
       if (error) throw error;
       return json({ success: true, employee: data }, 201);
@@ -188,7 +188,7 @@ Deno.serve(async (req: Request) => {
         designation: optionalText(body.designation, 100),
         joining_date: optionalText(body.joining_date, 10),
         weekly_off: optionalText(body.weekly_off, 20) ?? "Sunday",
-        fixed_monthly_salary: Math.max(0, Number(body.fixed_monthly_salary) || 0),
+        fixed_monthly_salary: Math.max(0, Number(body.basic_salary) || 0) + Math.max(0, Number(body.monthly_allowance) || 0), basic_salary: Math.max(0, Number(body.basic_salary) || 0), monthly_allowance: Math.max(0, Number(body.monthly_allowance) || 0), food_allowance_per_day: Math.max(0, Number(body.food_allowance_per_day) || 0),
         bank_name: optionalText(body.bank_name, 100),
         bank_account_last4: bankLast4,
         ifsc_code: ifsc,
@@ -746,7 +746,7 @@ Deno.serve(async (req: Request) => {
 
       const employeeCode = requiredText(body.employee_id, "Employee ID", 30);
       const { data: employee, error: employeeError } = await admin.from("employees")
-        .select("id,employee_code,full_name,fixed_monthly_salary,is_active")
+        .select("id,employee_code,full_name,fixed_monthly_salary,basic_salary,monthly_allowance,food_allowance_per_day,is_active")
         .eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
       if (employeeError) throw employeeError;
       if (!employee) throw new Error("Active employee not found.");
@@ -772,18 +772,18 @@ Deno.serve(async (req: Request) => {
 
       if (action === "payroll_preview") {
         return json({ success: true, employee: { employee_id: employee.employee_code, employee_name: employee.full_name },
-          fixed_salary: Number(employee.fixed_monthly_salary || 0), paid_days: paidDays,
+          basic_salary: Number(employee.basic_salary ?? employee.fixed_monthly_salary ?? 0), monthly_allowance: Number(employee.monthly_allowance || 0), food_allowance_per_day: Number(employee.food_allowance_per_day || 0), food_allowance_days: (attendance ?? []).reduce((sum, row) => sum + (["Present", "Half Day"].includes(row.attendance_status) ? 1 : 0), 0), fixed_salary: Number(employee.basic_salary ?? employee.fixed_monthly_salary ?? 0) + Number(employee.monthly_allowance || 0), paid_days: paidDays,
           approved_overtime_hours: approvedOtHours, approved_incentive: approvedIncentive,
           attendance_records: (attendance ?? []).length });
       }
 
-      const fixedSalary = Number(body.fixed_salary ?? employee.fixed_monthly_salary ?? 0);
+      const basicSalary = Number(body.basic_salary ?? employee.basic_salary ?? employee.fixed_monthly_salary ?? 0);\n      const monthlyAllowance = Number(body.monthly_allowance ?? employee.monthly_allowance ?? 0);\n      const foodAllowanceRate = Number(body.food_allowance_rate ?? employee.food_allowance_per_day ?? 0);\n      const foodAllowanceDays = (attendance ?? []).reduce((sum, row) => sum + (["Present", "Half Day"].includes(row.attendance_status) ? 1 : 0), 0);\n      const foodAllowanceAmount = foodAllowanceDays * foodAllowanceRate;\n      const fixedSalary = basicSalary + monthlyAllowance;
       const overtimeRate = Number(body.overtime_rate ?? 0);
       const advanceRecovery = Number(body.advance_recovery ?? 0);
       const pf = Number(body.pf_deduction ?? 0), esi = Number(body.esi_deduction ?? 0);
       const pt = Number(body.professional_tax ?? 0), tds = Number(body.tds_deduction ?? 0);
       const other = Number(body.other_deductions ?? 0);
-      for (const [label, value] of [["Fixed salary", fixedSalary], ["OT rate", overtimeRate],
+      for (const [label, value] of [["Basic salary", basicSalary], ["Monthly allowance", monthlyAllowance], ["Food allowance rate", foodAllowanceRate], ["OT rate", overtimeRate],
         ["Advance recovery", advanceRecovery], ["PF", pf], ["ESI", esi], ["Professional tax", pt],
         ["TDS", tds], ["Other deductions", other]]) {
         if (!Number.isFinite(value) || value < 0 || value > 100000000) throw new Error(label + " must be a valid non-negative amount.");
@@ -791,7 +791,7 @@ Deno.serve(async (req: Request) => {
       if (paidDays > payableDays) throw new Error("Attendance paid days exceed payable days. Please correct the attendance register.");
       const earnedSalary = fixedSalary * paidDays / payableDays;
       const overtimeAmount = approvedOtHours * overtimeRate;
-      const grossAmount = earnedSalary + overtimeAmount + approvedIncentive;
+      const grossAmount = earnedSalary + foodAllowanceAmount + overtimeAmount + approvedIncentive;
       const deductions = advanceRecovery + pf + esi + pt + tds + other;
       const netAmount = grossAmount - deductions;
       if (netAmount < 0) throw new Error("Total deductions cannot exceed gross earnings.");
@@ -810,7 +810,7 @@ Deno.serve(async (req: Request) => {
       if (periodWrite.error) throw periodWrite.error;
       const period = periodWrite.data;
       const { data: saved, error: saveError } = await admin.from("payroll_entries").upsert({
-        payroll_period_id: period.id, employee_id: employee.id, fixed_salary: fixedSalary,
+        payroll_period_id: period.id, employee_id: employee.id, fixed_salary: fixedSalary, basic_salary: basicSalary, monthly_allowance: monthlyAllowance, food_allowance_rate: foodAllowanceRate, food_allowance_days: foodAllowanceDays, food_allowance_amount: foodAllowanceAmount,
         payable_days: payableDays, paid_days: paidDays, overtime_hours: approvedOtHours,
         overtime_rate: overtimeRate, incentive_amount: approvedIncentive, advance_recovery: advanceRecovery,
         pf_deduction: pf, esi_deduction: esi, professional_tax: pt, tds_deduction: tds,
