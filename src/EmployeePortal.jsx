@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { CalendarDays, LogOut, MapPin } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarDays, LogOut, MapPin, RefreshCw } from "lucide-react";
 
 export default function EmployeePortal({ client, onSignOut }) {
   const [employee, setEmployee] = useState(null);
@@ -8,21 +8,39 @@ export default function EmployeePortal({ client, onSignOut }) {
   const [tab, setTab] = useState("attendance");
   const [exposures, setExposures] = useState("");
   const [notice, setNotice] = useState("");
+  const [requests, setRequests] = useState([]);
   const [leave, setLeave] = useState({ leave_type: "CL", start_date: "", end_date: "", reason: "" });
 
-  async function call(action, extra = {}) {
+  const call = useCallback(async (action, extra = {}) => {
     const { data, error } = await client.functions.invoke("employee-portal", { body: { action, ...extra } });
     if (error) throw error;
     if (!data?.success) throw new Error(data?.error || "Request failed");
     return data;
-  }
+  }, [client]);
+
+  const loadLeaves = useCallback(async () => {
+    const data = await call("leave_list");
+    setRequests(data.requests || []);
+  }, [call]);
+
   useEffect(() => {
     let alive = true;
     call("profile").then(d => { if (alive) setEmployee(d.employee); })
       .catch(e => { if (alive) setNotice(e.message); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [client]);
+  }, [call]);
+
+  useEffect(() => {
+    if (tab === "leave" && employee) loadLeaves().catch(e => setNotice(e.message));
+  }, [tab, employee, loadLeaves]);
+
+  const totalDays = useMemo(() => {
+    if (!leave.start_date || !leave.end_date || leave.end_date < leave.start_date) return 0;
+    const a = new Date(leave.start_date + "T00:00:00");
+    const b = new Date(leave.end_date + "T00:00:00");
+    return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000) + 1;
+  }, [leave.start_date, leave.end_date]);
 
   function getGps() {
     return new Promise((resolve, reject) => {
@@ -34,8 +52,12 @@ export default function EmployeePortal({ client, onSignOut }) {
       );
     });
   }
+
   async function mark(action) {
-    if (action === "out" && (!/^\\d+$/.test(exposures) || exposures === "")) return setNotice("Total Exposure Count भरा.");
+    if (action === "out" && (exposures === "" || !/^\\d+$/.test(exposures))) {
+      setNotice("Total Exposure Count भरा.");
+      return;
+    }
     setBusy(true); setNotice("");
     try {
       const gps = await getGps();
@@ -45,42 +67,66 @@ export default function EmployeePortal({ client, onSignOut }) {
     } catch (e) { setNotice(e.message); }
     finally { setBusy(false); }
   }
+
   async function submitLeave(e) {
-    e.preventDefault(); setBusy(true); setNotice("");
+    e.preventDefault();
+    if (!totalDays) return setNotice("From Date आणि To Date तपासा.");
+    setBusy(true); setNotice("");
     try {
-      const result = await call("leave", leave);
+      const result = await call("leave", { ...leave, total_days: totalDays });
       setNotice(result.message + " · " + result.request.request_number);
       setLeave({ leave_type: "CL", start_date: "", end_date: "", reason: "" });
+      await loadLeaves();
     } catch (e) { setNotice(e.message); }
     finally { setBusy(false); }
   }
 
-  const field = { padding: 12, border: "1px solid var(--border,#d8dee8)", borderRadius: 10, width: "100%", font: "inherit", background: "var(--surface,#fff)", color: "inherit" };
-  return <main style={{ maxWidth: 760, margin: "0 auto", padding: 16 }}>
-    <header className="panel" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-      <div><p className="eyebrow">PUNE NDT SERVICES · EMPLOYEE</p><h2>{loading ? "Loading..." : employee?.full_name || "Employee Dashboard"}</h2><small>{employee?.employee_code || ""}</small></div>
-      <button className="secondary" onClick={onSignOut}><LogOut size={16}/> Sign out</button>
+  const field = { padding: 12, border: "1px solid var(--border,#d8dee8)", borderRadius: 10, width: "100%", font: "inherit", background: "var(--surface,#fff)", color: "inherit", boxSizing: "border-box" };
+  const statusText = s => s === "Approved" ? "Approved · मंजूर" : s === "Rejected" ? "Rejected · नामंजूर" : "Pending · Owner Approval बाकी";
+  const statusStyle = s => ({ display: "inline-block", padding: "5px 10px", borderRadius: 20, fontSize: 12, fontWeight: 700, background: s === "Approved" ? "#dcfce7" : s === "Rejected" ? "#fee2e2" : "#fef3c7", color: s === "Approved" ? "#166534" : s === "Rejected" ? "#991b1b" : "#92400e" });
+
+  return <main style={{ maxWidth: 620, margin: "0 auto", padding: 14 }}>
+    <header className="panel" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+      <div><p className="eyebrow">PUNE NDT SERVICES</p><h2 style={{ margin: "4px 0" }}>{loading ? "Loading..." : employee?.full_name || "Employee"}</h2><small>{employee?.employee_code || "Employee Dashboard"}</small></div>
+      <button className="secondary" onClick={onSignOut}><LogOut size={16}/> Logout</button>
     </header>
-    <nav style={{ display: "flex", gap: 8, margin: "14px 0" }}>
-      <button className={tab === "attendance" ? "" : "secondary"} onClick={() => setTab("attendance")}>IN / OUT</button>
-      <button className={tab === "leave" ? "" : "secondary"} onClick={() => setTab("leave")}><CalendarDays size={16}/> Leave Application</button>
+
+    <nav style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, margin: "12px 0" }}>
+      <button className={tab === "attendance" ? "" : "secondary"} onClick={() => setTab("attendance")}>Attendance</button>
+      <button className={tab === "leave" ? "" : "secondary"} onClick={() => setTab("leave")}><CalendarDays size={16}/> Leave</button>
     </nav>
-    {notice && <section className="panel" role="status" style={{ marginBottom: 14 }}>{notice}</section>}
-    {loading ? <section className="panel">Employee profile तपासत आहे...</section> : !employee ?
-      <section className="panel"><h3>Access unavailable</h3><p>Verified mobile number Active Employee Master मध्ये एकाच कर्मचाऱ्याशी जोडलेला असावा. Owner शी संपर्क करा.</p></section> :
+
+    {notice && <section className="panel" role="status" style={{ marginBottom: 12 }}>{notice}</section>}
+
+    {loading ? <section className="panel">Loading...</section> : !employee ?
+      <section className="panel"><h3>Login not linked</h3><p>हा मोबाईल नंबर Active Employee Master मध्ये एकाच कर्मचाऱ्याशी जोडलेला असावा. Owner शी संपर्क करा.</p></section> :
       tab === "attendance" ?
-        <section className="panel" style={{ display: "grid", gap: 16 }}>
-          <div><h2>Attendance</h2><p className="muted">IN / OUT करताना GPS Location आपोआप Capture होईल. WhatsApp वर Location पाठवायची गरज नाही.</p></div>
-          <button disabled={busy} onClick={() => mark("in")} style={{ padding: 18, fontSize: 18 }}><MapPin/> {busy ? "Please wait..." : "IN · Capture GPS"}</button>
-          <label>Total No. of Exposures<input style={field} type="number" min="0" step="1" inputMode="numeric" value={exposures} onChange={e => setExposures(e.target.value)} placeholder="Exposure count"/></label>
-          <button disabled={busy} className="secondary" onClick={() => mark("out")} style={{ padding: 16, fontSize: 17 }}><MapPin/> {busy ? "Please wait..." : "OUT · Exposure + GPS"}</button>
+        <section className="panel" style={{ display: "grid", gap: 14 }}>
+          <h2 style={{ margin: 0 }}>Daily Attendance</h2>
+          <button disabled={busy} onClick={() => mark("in")} style={{ minHeight: 58, fontSize: 18 }}><MapPin size={20}/> {busy ? "Please wait..." : "IN · Auto Location"}</button>
+          <label style={{ display: "grid", gap: 6 }}>Total Exposure<input style={field} type="number" min="0" step="1" inputMode="numeric" value={exposures} onChange={e => setExposures(e.target.value)} placeholder="Enter total exposure"/></label>
+          <button disabled={busy} className="secondary" onClick={() => mark("out")} style={{ minHeight: 58, fontSize: 18 }}><MapPin size={20}/> {busy ? "Please wait..." : "OUT · Auto Location"}</button>
+          <small className="muted">IN आणि OUT करताना मोबाईल GPS Location आपोआप Capture होईल.</small>
         </section> :
-        <section className="panel"><h2>Leave Application</h2><form onSubmit={submitLeave} style={{ display: "grid", gap: 12 }}>
-          <label>Leave Type<select style={field} value={leave.leave_type} onChange={e => setLeave(p => ({ ...p, leave_type: e.target.value }))}><option>CL</option><option>SL</option><option>EL</option><option>Emergency</option></select></label>
-          <label>From Date<input style={field} type="date" required value={leave.start_date} onChange={e => setLeave(p => ({ ...p, start_date: e.target.value }))}/></label>
-          <label>To Date<input style={field} type="date" required min={leave.start_date || undefined} value={leave.end_date} onChange={e => setLeave(p => ({ ...p, end_date: e.target.value }))}/></label>
-          <label>Reason<textarea style={{ ...field, minHeight: 90 }} required value={leave.reason} onChange={e => setLeave(p => ({ ...p, reason: e.target.value }))}/></label>
-          <button disabled={busy}>{busy ? "Submitting..." : "Submit Leave Application"}</button>
-        </form></section>}
+        <section style={{ display: "grid", gap: 12 }}>
+          <section className="panel"><h2 style={{ marginTop: 0 }}>Leave Application</h2>
+            <form onSubmit={submitLeave} style={{ display: "grid", gap: 10 }}>
+              <label style={{ display: "grid", gap: 5 }}>Leave Type<select style={field} value={leave.leave_type} onChange={e => setLeave(p => ({ ...p, leave_type: e.target.value }))}><option>CL</option><option>SL</option><option>EL</option><option>Emergency</option></select></label>
+              <label style={{ display: "grid", gap: 5 }}>From Date<input style={field} type="date" required value={leave.start_date} onChange={e => setLeave(p => ({ ...p, start_date: e.target.value, end_date: p.end_date && p.end_date < e.target.value ? "" : p.end_date }))}/></label>
+              <label style={{ display: "grid", gap: 5 }}>To Date<input style={field} type="date" required min={leave.start_date || undefined} value={leave.end_date} onChange={e => setLeave(p => ({ ...p, end_date: e.target.value }))}/></label>
+              <label style={{ display: "grid", gap: 5 }}>Total Days<input style={field} readOnly value={totalDays || ""} placeholder="Auto calculate"/></label>
+              <label style={{ display: "grid", gap: 5 }}>Reason<textarea style={{ ...field, minHeight: 76 }} required value={leave.reason} onChange={e => setLeave(p => ({ ...p, reason: e.target.value }))} placeholder="Enter reason"/></label>
+              <button disabled={busy || !totalDays || !leave.reason.trim()}>{busy ? "Submitting..." : "Submit Leave"}</button>
+            </form>
+          </section>
+          <section className="panel"><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}><h3 style={{ margin: 0 }}>My Leave Status</h3><button className="secondary" onClick={() => loadLeaves().catch(e => setNotice(e.message))}><RefreshCw size={15}/> Refresh</button></div>
+            {requests.length === 0 ? <p className="muted">अजून Leave Application नाही.</p> : requests.map(r => <article key={r.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--border,#e5e7eb)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}><strong>{r.leave_type} · {r.total_days} day(s)</strong><span style={statusStyle(r.status)}>{statusText(r.status)}</span></div>
+              <div style={{ marginTop: 5 }}>{r.start_date} to {r.end_date}</div>
+              <small className="muted">{r.reason}</small>
+              {r.approval_remarks && <p style={{ margin: "6px 0 0" }}>Owner Remark: {r.approval_remarks}</p>}
+            </article>)}
+          </section>
+        </section>}
   </main>;
 }
