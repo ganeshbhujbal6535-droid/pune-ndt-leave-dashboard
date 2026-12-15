@@ -177,13 +177,18 @@ function PayrollWorkspace({client}){
   const rows=[["Basic",x.basic_amount??x.fixed_salary],["Allowance",x.allowance_amount??0],["Food Allowance",x.food_allowance??0],["Paid Days",x.paid_days],["Earned Salary",Number(x.fixed_salary)*Number(x.paid_days)/Math.max(1,Number(x.payable_days))],["OT Hours",x.overtime_hours],["OT Amount",Number(x.overtime_hours)*Number(x.overtime_rate)],["Approved Incentive",x.incentive_amount],["Gross Earnings",x.gross_amount],["Advance Recovery",x.advance_recovery],["PF",x.pf_deduction],["ESI",x.esi_deduction],["Professional Tax",x.professional_tax],["TDS",x.tds_deduction],["Other Deductions",x.other_deductions],["Net Pay",x.net_amount]];
   const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
   const html=`<!doctype html><html><head><meta charset="utf-8"><title>${esc(slip)}</title><style>@page{size:A4;margin:15mm}body{font:14px Arial,sans-serif;color:#111;margin:0}h1{text-align:center;font-size:22px;margin:0}h2{text-align:center;font-size:15px;margin:6px 0 24px}.meta{display:flex;justify-content:space-between;border:1px solid #888;padding:12px;margin-bottom:16px}table{width:100%;border-collapse:collapse}td{border:1px solid #aaa;padding:9px}td:last-child{text-align:right}.net{font-weight:bold;background:#eee}.foot{display:flex;justify-content:space-between;margin-top:60px}</style></head><body><h1>PUNE NDT SERVICES</h1><h2>Salary Payslip — ${esc(x.payroll_periods?.period_name||month)}</h2><div class="meta"><div><b>Employee:</b> ${esc(emp?.full_name||emp?.employee_name)}<br><b>Employee Code:</b> ${esc(emp?.employee_code||emp?.employee_id)}<br><b>Leave Taken (This Month):</b> ${esc(leave.taken)} days<br><b>Balance Leave:</b> ${esc(leave.balance)} days</div><div><b>Payslip No:</b> ${esc(slip)}<br><b>Payment Status:</b> ${esc(x.payment_status)}</div></div><table>${rows.map(([k,v])=>`<tr class="${k==="Net Pay"?"net":""}"><td>${esc(k)}</td><td>${esc(["Paid Days","OT Hours"].includes(k)?Number(v||0).toFixed(2):"₹"+Number(v||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr>`).join("")}</table><div class="foot"><span>Employee Signature</span><span>Authorised Signatory</span></div></body></html>`;
-  const frame=document.createElement("iframe");
-  frame.setAttribute("title","Salary payslip print");
-  frame.style.position="fixed";frame.style.right="0";frame.style.bottom="0";frame.style.width="1px";frame.style.height="1px";frame.style.border="0";frame.style.opacity="0";
-  document.body.appendChild(frame);
-  const cleanup=()=>{setTimeout(()=>frame.remove(),1000);};
-  frame.onload=()=>{try{frame.contentWindow.focus();frame.contentWindow.print();frame.contentWindow.onafterprint=cleanup;setTimeout(cleanup,60000);}catch(e){cleanup();setNotice("Print सुरू झाले नाही. Browser मधील Print (Ctrl+P) वापरून पहा.");}};
-  frame.srcdoc=html;
+  try{
+   const frame=document.createElement("iframe");
+   frame.setAttribute("title","Salary payslip print");
+   frame.style.cssText="position:fixed;width:0;height:0;border:0;right:0;bottom:0";
+   document.body.appendChild(frame);
+   const doc=frame.contentWindow.document;
+   doc.open();doc.write(html);doc.close();
+   frame.contentWindow.focus();
+   frame.contentWindow.print();
+   frame.contentWindow.onafterprint=()=>setTimeout(()=>frame.remove(),500);
+   setTimeout(()=>{if(frame.isConnected)frame.remove();},60000);
+  }catch(e){setNotice("Print सुरू करता आले नाही: "+(e?.message||"Browser error"));}
  }
 
  async function approve(){if(!period||!entries.length)return;try{await call("payroll_approve",{month});setNotice("Payroll Approved. Advance Recovery Ledger अपडेट झाली आणि Payslip Numbers तयार झाले.");await loadRegister();await loadAdvances();}catch(e){setNotice("Payroll मंजूर झाले नाही: "+e.message);}}
