@@ -712,7 +712,7 @@ Deno.serve(async (req: Request) => {
         if (!period) return json({ success: true, period: null, entries: [] });
         const { data, error } = await admin.from("payroll_entries")
           .select("*,employees(employee_code,full_name),payroll_periods(period_name,status)")
-          .eq("payroll_period_id", period.id).order("created_at");
+          .eq("payroll_period_id", period.id).order("employee_id");
         if (error) throw error;
         return json({ success: true, period, entries: data ?? [] });
       }
