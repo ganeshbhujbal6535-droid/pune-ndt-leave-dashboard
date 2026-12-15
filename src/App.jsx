@@ -16,6 +16,7 @@ const items=[
 ["customers","Customers & Sites","Operations",BriefcaseBusiness,"Preview"],
 ["rtjobs","RT Job Management","Operations",Factory,"Preview"],
 ["workprogram","RT Work Program","Operations",ClipboardList,"Restored"],
+["workapproval","RT Actual Approval","Operations",ShieldCheck,"New"],
 ["jobcost","RT Job Costing & Profitability","Operations",BadgeIndianRupee,"Implemented"],
 ["reports","RT Reports & QC","Operations",FileText,"Preview"],
 ["inventory","Inventory & Equipment","Operations",Package,"Preview"],
@@ -859,6 +860,33 @@ function SettingsWorkspace({client}){
  </div>;
 }
 
+
+function WorkActualApprovalWorkspace({client}){
+ const [rows,setRows]=useState([]),[employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[remarks,setRemarks]=useState({});
+ async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
+ async function load(){setLoading(true);setNotice("");try{const [d,e]=await Promise.all([call("work_actual_review_list"),call("employee_list")]);setRows(d.submissions||[]);setEmployees(e.employees||[]);}catch(err){setNotice("Approval list लोड झाली नाही: "+err.message);}finally{setLoading(false);}}
+ useEffect(()=>{load();},[client]);
+ async function review(row,decision,qty){setBusy(row.id);setNotice("");try{const d=await call("work_actual_review",{submission_id:row.id,decision,actual_quantity:qty,owner_remarks:remarks[row.id]||""});setRows(p=>p.map(x=>x.id===row.id?{...x,...d.submission}:x));setNotice(decision==="Approve"?"Actual Quantity मंजूर झाली.":decision==="Reject"?"Submission Reject झाली.":"Quantity अपडेट झाली.");await load();}catch(err){setNotice("Action पूर्ण झाली नाही: "+err.message);}finally{setBusy("");}}
+ const field={padding:"9px 11px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:110,font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
+ const name=id=>employees.find(x=>x.id===id)?.employee_name||employees.find(x=>x.id===id)?.full_name||id;
+ const pending=rows.filter(x=>x.status==="Pending");
+ return <div style={{display:"grid",gap:14}}>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>RT Actual Quantity Approval</h2><p className="muted" style={{margin:0}}>Employee ने भरलेली actual film quantity तपासा. Approval नंतरच stock consume होईल.</p></div><span className="pill ready">{pending.length} Pending</span><button className="secondary" onClick={load} disabled={loading}>Refresh</button></div>{notice&&<p role="status">{notice}</p>}</section>
+  {loading?<section className="panel">Loading approvals...</section>:rows.length===0?<section className="panel muted">अजून Employee Actual Quantity submission नाही.</section>:rows.map(row=>{const line=row.work_program_film_lines||{},program=row.work_programs||{};return <section className="panel" key={row.id} style={{display:"grid",gap:9}}>
+   <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}><strong>{program.program_number||"Work Program"} · {program.program_date||""}</strong><span className="pill">{row.status}</span></div>
+   <div><b>{line.customers?.customer_name||"Company"} · {line.film_size||""}</b><div className="muted">Employee: {name(row.submitted_by_employee_id)} · Planned: {line.planned_quantity} · Submitted: {row.actual_quantity}</div></div>
+   <label>Owner Quantity Edit<input style={field} type="number" min="0" max={line.planned_quantity} defaultValue={row.actual_quantity} id={"qty-"+row.id}/></label>
+   <label>Owner Remarks<textarea style={{...field,width:"100%",minHeight:58}} value={remarks[row.id]||""} onChange={e=>setRemarks(p=>({...p,[row.id]:e.target.value}))} placeholder="Optional remarks"/></label>
+   <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+    {row.status==="Pending"&&<button disabled={!!busy} onClick={()=>review(row,"Approve",row.actual_quantity)}>Approve</button>}
+    {row.status==="Pending"&&<button className="secondary" disabled={!!busy} onClick={()=>review(row,"Reject",row.actual_quantity)}>Reject</button>}
+    <button className="secondary" disabled={!!busy} onClick={()=>{const v=document.getElementById("qty-"+row.id)?.value;review(row,"Edit",Number(v));}}>Save Owner Edit</button>
+   </div>
+   {row.owner_remarks&&<small className="muted">Previous Owner Remark: {row.owner_remarks}</small>}
+  </section>})}
+ </div>;
+}
+
 export default function App(){
  const [active,setActive]=useState("dashboard"),[session,setSession]=useState(null),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[search,setSearch]=useState(""),[menu,setMenu]=useState(false);
  const [loginMode,setLoginMode]=useState("owner"),[employeePhone,setEmployeePhone]=useState(""),[employeeOtp,setEmployeeOtp]=useState(""),[otpSent,setOtpSent]=useState(false);
@@ -875,6 +903,6 @@ export default function App(){
  <aside className={menu?"sidebar open":"sidebar"}><div className="brand"><div className="logo"><Factory/></div><div><b>PUNE NDT</b><small>SERVICES · ERP</small></div><button className="close" onClick={()=>setMenu(false)}><X/></button></div><div className="workspace"><i/> Company Workspace</div><nav>{groups.map(g=><section key={g}><p>{g}</p>{items.filter(x=>x[2]===g&&x[1].toLowerCase().includes(search.toLowerCase())).map(x=>{const Icon=x[3];return <button key={x[0]} className={active===x[0]?"nav active":"nav"} onClick={()=>{setActive(x[0]);setMenu(false)}}><Icon size={17}/>{x[1]}{x[0]==="leave"&&<i className="dot"/>}</button>})}</section>)}</nav><div className="side-foot"><ShieldCheck size={16}/> Owner workspace<button className="nav" onClick={signOut}><LogOut size={17}/> Sign out</button></div></aside>
  <main className="main"><header><button className="hamb" onClick={()=>setMenu(true)}><Menu/></button><div className="breadcrumb">Pune NDT Services <span>/</span> {current[1]}</div><div className="search"><Search size={16}/><input placeholder="Filter modules" value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="avatar">GB</div></header>
  <div className="content"><div className="page-head"><div><p className="eyebrow">COMPANY OVERVIEW</p><h1>{current[1]}</h1><p className="muted">{active==="dashboard"?"Your business operations at a glance.":"Module workspace and implementation status."}</p></div><span className={current[4]==="Active"||current[4]==="Existing module"?"pill ready":"pill"}>{current[4]}</span></div>
- {active==="dashboard"?<ManagementDashboard client={supabase}/>:active==="management"?<ManagementDashboard client={supabase} mode="reports"/>:active==="hr"?<EmployeeMaster client={supabase}/>:active==="attendance"?<AttendanceWorkspace client={supabase}/>:active==="incentives"?<IncentiveWorkspace client={supabase}/>:active==="payroll"?<PayrollWorkspace client={supabase}/>:active==="finance"?<AccountsWorkspace client={supabase}/>:active==="ledger"?<CustomerLedgerWorkspace client={supabase}/>:active==="rtjobs"?<RTJobWorkspace client={supabase}/>:active==="workprogram"?<WorkProgramWorkspace client={supabase}/>:active==="jobcost"?<RTJobCostingWorkspace client={supabase}/>:active==="reports"?<RTReportsWorkspace client={supabase}/>:active==="inventory"?<InventoryWorkspace client={supabase}/>:active==="customers"?<CustomersWorkspace client={supabase}/>:active==="leave"?<LeaveWorkspace client={supabase}/>:active==="settings"?<><CompanySettingsWorkspace client={supabase}/><SettingsWorkspace client={supabase}/></>:<section className="panel placeholder"><div className="placeholder-icon"><ClipboardList/></div><h2>{current[1]}</h2><p>This module is included in the ERP build plan. Its screens, database tables, permissions and workflows will be implemented and tested in the development branch before production release.</p><div><span>Module status</span><b>{current[4]}</b></div><div><span>Environment</span><b>Development branch only</b></div></section>}
+ {active==="dashboard"?<ManagementDashboard client={supabase}/>:active==="management"?<ManagementDashboard client={supabase} mode="reports"/>:active==="hr"?<EmployeeMaster client={supabase}/>:active==="attendance"?<AttendanceWorkspace client={supabase}/>:active==="incentives"?<IncentiveWorkspace client={supabase}/>:active==="payroll"?<PayrollWorkspace client={supabase}/>:active==="finance"?<AccountsWorkspace client={supabase}/>:active==="ledger"?<CustomerLedgerWorkspace client={supabase}/>:active==="rtjobs"?<RTJobWorkspace client={supabase}/>:active==="workprogram"?<WorkProgramWorkspace client={supabase}/>:active==="workapproval"?<WorkActualApprovalWorkspace client={supabase}/>:active==="jobcost"?<RTJobCostingWorkspace client={supabase}/>:active==="reports"?<RTReportsWorkspace client={supabase}/>:active==="inventory"?<InventoryWorkspace client={supabase}/>:active==="customers"?<CustomersWorkspace client={supabase}/>:active==="leave"?<LeaveWorkspace client={supabase}/>:active==="settings"?<><CompanySettingsWorkspace client={supabase}/><SettingsWorkspace client={supabase}/></>:<section className="panel placeholder"><div className="placeholder-icon"><ClipboardList/></div><h2>{current[1]}</h2><p>This module is included in the ERP build plan. Its screens, database tables, permissions and workflows will be implemented and tested in the development branch before production release.</p><div><span>Module status</span><b>{current[4]}</b></div><div><span>Environment</span><b>Development branch only</b></div></section>}
  <footer>© {new Date().getFullYear()} Pune NDT Services <span>ERP V2 · Development build</span></footer></div></main></div>
 }
