@@ -734,14 +734,6 @@ Deno.serve(async (req: Request) => {
         const [payYear, payMonth] = monthKey.split("-").map(Number);
         const fyStart = payMonth >= 4 ? payYear : payYear - 1;
         const financialYear = String(fyStart) + "-" + String(fyStart + 1).slice(-2);
-        for (const row of payrollRows ?? []) {
-          const employeeRow = Array.isArray(row.employees) ? row.employees[0] : row.employees;
-          const code = employeeRow?.employee_code ?? row.employee_id.slice(0, 8).toUpperCase();
-          const payslipNumber = "PNS/PS/" + financialYear + "/" + monthKey.replace("-", "") + "/" + code;
-          const { error: slipError } = await admin.from("payroll_entries").update({ payslip_number: payslipNumber })
-            .eq("id", row.id);
-          if (slipError) throw slipError;
-        }
         const { data: approvalResult, error: approvalError } = await admin.rpc("apply_payroll_advance_recoveries", {
           p_period_id: period.id, p_owner_id: authData.user.id,
         });
