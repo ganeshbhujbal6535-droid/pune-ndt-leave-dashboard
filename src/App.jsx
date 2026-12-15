@@ -676,8 +676,28 @@ function ManagementDashboard({client,mode="dashboard"}){
  const stat=(title,value,sub)=><article className="stat" key={title}><div className="stat-head">{title}</div><b>{value}</b><small>{sub}</small></article>;
  const rows=(items,headers,render)=>items?.length?<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:600}}><thead><tr>{headers.map(h=><th key={h} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{h}</th>)}</tr></thead><tbody>{items.map((x,i)=><tr key={x.id||x.request_number||x.report_number||i}>{render(x).map((v,j)=><td key={j} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v??"—"}</td>)}</tr>)}</tbody></table></div>:<p className="muted">या महिन्यात नोंदी उपलब्ध नाहीत.</p>;
  return <div style={{display:"grid",gap:16}}>
-  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>{mode==="dashboard"?"Business Management Dashboard":"Monthly Management Reports"}</h2><p className="muted" style={{margin:0}}>HR, Attendance, Leave, Payroll, Incentives, RT Operations आणि Accounts यांचा एकत्रित आढावा.</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><label>Report Month <input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><button className="secondary" onClick={load} disabled={loading}>Refresh</button>{data&&<button onClick={downloadCsv}>Export CSV</button>}</div></div>{loading&&<p>Report Database मधून लोड होत आहे...</p>}{notice&&<p role="status">{notice}</p>}</section>
-  {data&&<>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>{mode==="dashboard"?"Business Overview":"Monthly Management Reports"}</h2><p className="muted" style={{margin:0}}>{mode==="dashboard"?"Daily business pulse, key KPIs आणि pending actions.":"महिन्यानुसार सविस्तर HR, Attendance, Leave, Payroll, Incentives, RT Operations आणि Accounts नोंदी."}</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><label>Report Month <input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><button className="secondary" onClick={load} disabled={loading}>Refresh</button>{data&&<button onClick={downloadCsv}>Export CSV</button>}</div></div>{loading&&<p>Report Database मधून लोड होत आहे...</p>}{notice&&<p role="status">{notice}</p>}</section>
+  {data&&mode==="dashboard"&&<>
+   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:"0 0 4px"}}>Business Snapshot</h3><p className="muted" style={{margin:0}}>Selected month: {data.range.from} to {data.range.to}</p></div><span className="pill ready">Live overview</span></div></section>
+   <section className="stats">
+    {stat("Active Employees",data.employees.active,"Total "+data.employees.total+" · Inactive "+data.employees.inactive)}
+    {stat("Attendance Records",data.attendance.records,"Approved OT "+Number(data.attendance.approved_overtime_hours).toFixed(2)+" hrs")}
+    {stat("Pending Leave",data.leave.pending,"Requests · Approved "+data.leave.approved)}
+    {stat("RT Jobs",data.operations.jobs,"Completed "+data.operations.completed_jobs)}
+   </section>
+   <section className="stats">
+    {stat("Payroll Net",money(data.payroll.net),"Gross "+money(data.payroll.gross))}
+    {stat("Salary Outstanding",money(data.payroll.outstanding),"Paid "+money(data.payroll.paid))}
+    {stat("Approved Incentives",money(data.incentives.approved_amount),data.incentives.films+" Films · Eligible "+data.incentives.eligible_films)}
+    {stat("Invoice Outstanding",money(data.invoices.outstanding),"Invoice total "+money(data.invoices.total))}
+   </section>
+   <section className="columns">
+    <article className="panel"><h3>Attendance Today’s Month Summary</h3><p className="muted">Attendance records grouped by status.</p>{Object.entries(data.attendance.summary).length?Object.entries(data.attendance.summary).map(([k,v])=><div className="module" key={k}><b>{k}</b><em>{v} records</em></div>):<p className="muted">Attendance records नाहीत.</p>}</article>
+    <article className="panel"><h3>Action Required</h3><div className="module"><b>Pending Leave Requests</b><em>{data.leave.pending}</em></div><div className="module"><b>Salary Outstanding</b><em>{money(data.payroll.outstanding)}</em></div><div className="module"><b>Invoice Outstanding</b><em>{money(data.invoices.outstanding)}</em></div><div className="module"><b>RT Reports Accepted</b><em>{data.operations.accepted_reports} / {data.operations.rt_reports}</em></div></article>
+   </section>
+   <section className="panel"><h3>Recent RT Operations</h3><p className="muted">Selected month job status overview.</p>{rows(data.operations.jobs_list,[ "Job No.","Project","Planned Date","Priority","Status" ],x=>[x.job_number,x.project_name,x.planned_date,x.priority,x.status])}</section>
+  </>}
+  {data&&mode==="reports"&&<>
    <section className="stats">
     {stat("Active Employees",data.employees.active,"Total "+data.employees.total+" · Inactive "+data.employees.inactive)}
     {stat("Attendance Records",data.attendance.records,"Approved OT "+Number(data.attendance.approved_overtime_hours).toFixed(2)+" hrs")}
