@@ -29,6 +29,7 @@ begin
   end if;
 
   v_month := v_period.period_name;
+  v_pay_year := split_part(v_month,'-',1)::integer;
   v_pay_month := split_part(v_month,'-',2)::integer;
   if v_pay_month < 1 or v_pay_month > 12 then raise exception 'Invalid payroll period month'; end if;
   v_fy_start := case when v_pay_month >= 4 then v_pay_year else v_pay_year-1 end;
