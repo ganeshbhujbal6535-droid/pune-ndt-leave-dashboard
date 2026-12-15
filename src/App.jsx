@@ -866,7 +866,7 @@ function WorkActualApprovalWorkspace({client}){
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
  async function load(){setLoading(true);setNotice("");try{const [d,e]=await Promise.all([call("work_actual_review_list"),call("employee_list")]);setRows(d.submissions||[]);setEmployees(e.employees||[]);}catch(err){setNotice("Approval list लोड झाली नाही: "+err.message);}finally{setLoading(false);}}
  useEffect(()=>{load();},[client]);
- async function review(row,decision,qty){setBusy(row.id);setNotice("");try{const d=await call("work_actual_review",{submission_id:row.id,decision,actual_quantity:qty,owner_remarks:remarks[row.id]||""});setRows(p=>p.map(x=>x.id===row.id?{...x,...d.submission}:x));setNotice(decision==="Approve"?"Actual Quantity मंजूर झाली.":decision==="Reject"?"Submission Reject झाली.":"Quantity अपडेट झाली.");await load();}catch(err){setNotice("Action पूर्ण झाली नाही: "+err.message);}finally{setBusy("");}}
+ async function review(row,decision,qty){if(qty===undefined){const raw=document.getElementById("qty-"+row.id)?.value;qty=Number(raw);}setBusy(row.id);setNotice("");try{const d=await call("work_actual_review",{submission_id:row.id,decision,actual_quantity:qty,owner_remarks:remarks[row.id]||""});setRows(p=>p.map(x=>x.id===row.id?{...x,...d.submission}:x));setNotice(decision==="Approve"?"Actual Quantity मंजूर झाली.":decision==="Reject"?"Submission Reject झाली.":"Quantity अपडेट झाली.");await load();}catch(err){setNotice("Action पूर्ण झाली नाही: "+err.message);}finally{setBusy("");}}
  const field={padding:"9px 11px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:110,font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
  const name=id=>employees.find(x=>x.id===id)?.employee_name||employees.find(x=>x.id===id)?.full_name||id;
  const pending=rows.filter(x=>x.status==="Pending");
@@ -878,8 +878,8 @@ function WorkActualApprovalWorkspace({client}){
    <label>Owner Quantity Edit<input style={field} type="number" min="0" max={line.planned_quantity} defaultValue={row.actual_quantity} id={"qty-"+row.id}/></label>
    <label>Owner Remarks<textarea style={{...field,width:"100%",minHeight:58}} value={remarks[row.id]||""} onChange={e=>setRemarks(p=>({...p,[row.id]:e.target.value}))} placeholder="Optional remarks"/></label>
    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-    {row.status==="Pending"&&<button disabled={!!busy} onClick={()=>review(row,"Approve",row.actual_quantity)}>Approve</button>}
-    {row.status==="Pending"&&<button className="secondary" disabled={!!busy} onClick={()=>review(row,"Reject",row.actual_quantity)}>Reject</button>}
+    {row.status==="Pending"&&<button disabled={!!busy} onClick={()=>review(row,"Approve")}>Approve</button>}
+    {row.status==="Pending"&&<button className="secondary" disabled={!!busy} onClick={()=>review(row,"Reject")}>Reject</button>}
     <button className="secondary" disabled={!!busy} onClick={()=>{const v=document.getElementById("qty-"+row.id)?.value;review(row,"Edit",Number(v));}}>Save Owner Edit</button>
    </div>
    {row.owner_remarks&&<small className="muted">Previous Owner Remark: {row.owner_remarks}</small>}
