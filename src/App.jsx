@@ -146,6 +146,7 @@ function IncentiveWorkspace({client}){
 }
 
 function PayrollWorkspace({client}){
+ const [selectedPayslip,setSelectedPayslip]=useState(null);
  const [employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
  const [month,setMonth]=useState(new Date().toLocaleDateString("en-CA").slice(0,7)),[employee,setEmployee]=useState("");
  const [payable,setPayable]=useState("26"),[monthly,setMonthly]=useState("0"),[otRate,setOtRate]=useState("0"),[advance,setAdvance]=useState("0"),[pf,setPf]=useState("0"),[esi,setEsi]=useState("0"),[pt,setPt]=useState("0"),[tds,setTds]=useState("0"),[deduction,setDeduction]=useState("0");
@@ -170,29 +171,19 @@ function PayrollWorkspace({client}){
 
  async function savePayment(e){e.preventDefault();const amount=Number(paymentAmount);if(!paymentEntry||!Number.isFinite(amount)||amount<=0){setNotice("Payroll Entry आणि Payment Amount तपासा.");return;}setPaymentSaving(true);try{const d=await call("payroll_payment_save",{payroll_entry_id:paymentEntry,amount,payment_date:paymentDate,payment_mode:paymentMode,bank_reference:paymentRef,bank_name:paymentBank,remarks:paymentRemarks});setPaymentAmount("");setPaymentRef("");setPaymentRemarks("");setNotice("Payment नोंदवला. बाकी रक्कम: "+money(d.outstanding));await loadPayments();await loadRegister();}catch(e){setNotice("Payment सेव्ह झाला नाही: "+e.message);}finally{setPaymentSaving(false);}}
  async function saveAdvance(e){e.preventDefault();const amount=Number(advanceAmount);if(!advanceEmployee||!Number.isFinite(amount)||amount<=0){setNotice("कर्मचारी आणि Advance Amount तपासा.");return;}setAdvanceSaving(true);try{await call("advance_save",{employee_id:advanceEmployee,amount,advance_date:advanceDate,purpose:advancePurpose});setAdvanceAmount("");setAdvancePurpose("");setNotice("Employee Advance नोंदवला व Owner approval सह सेव्ह झाला.");await loadAdvances();}catch(e){setNotice("Advance सेव्ह झाला नाही: "+e.message);}finally{setAdvanceSaving(false);}}
- function printPayslip(x){
-  const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;
-  const slip=x.payslip_number||"PENDING";
-  const leave=leaveStats(emp?.employee_code||emp?.employee_id,emp?.full_name||emp?.employee_name,month);
-  const rows=[["Basic",x.basic_amount??x.fixed_salary],["Allowance",x.allowance_amount??0],["Food Allowance",x.food_allowance??0],["Paid Days",x.paid_days],["Earned Salary",Number(x.fixed_salary)*Number(x.paid_days)/Math.max(1,Number(x.payable_days))],["OT Hours",x.overtime_hours],["OT Amount",Number(x.overtime_hours)*Number(x.overtime_rate)],["Approved Incentive",x.incentive_amount],["Gross Earnings",x.gross_amount],["Advance Recovery",x.advance_recovery],["PF",x.pf_deduction],["ESI",x.esi_deduction],["Professional Tax",x.professional_tax],["TDS",x.tds_deduction],["Other Deductions",x.other_deductions],["Net Pay",x.net_amount]];
-  const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-  const html=`<!doctype html><html><head><meta charset="utf-8"><title>${esc(slip)}</title><style>@page{size:A4;margin:15mm}body{font:14px Arial,sans-serif;color:#111;margin:0}h1{text-align:center;font-size:22px;margin:0}h2{text-align:center;font-size:15px;margin:6px 0 24px}.meta{display:flex;justify-content:space-between;border:1px solid #888;padding:12px;margin-bottom:16px}table{width:100%;border-collapse:collapse}td{border:1px solid #aaa;padding:9px}td:last-child{text-align:right}.net{font-weight:bold;background:#eee}.foot{display:flex;justify-content:space-between;margin-top:60px}</style></head><body><h1>PUNE NDT SERVICES</h1><h2>Salary Payslip — ${esc(x.payroll_periods?.period_name||month)}</h2><div class="meta"><div><b>Employee:</b> ${esc(emp?.full_name||emp?.employee_name)}<br><b>Employee Code:</b> ${esc(emp?.employee_code||emp?.employee_id)}<br><b>Leave Taken (This Month):</b> ${esc(leave.taken)} days<br><b>Balance Leave:</b> ${esc(leave.balance)} days</div><div><b>Payslip No:</b> ${esc(slip)}<br><b>Payment Status:</b> ${esc(x.payment_status)}</div></div><table>${rows.map(([k,v])=>`<tr class="${k==="Net Pay"?"net":""}"><td>${esc(k)}</td><td>${esc(["Paid Days","OT Hours"].includes(k)?Number(v||0).toFixed(2):"₹"+Number(v||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2}))}</td></tr>`).join("")}</table><div class="foot"><span>Employee Signature</span><span>Authorised Signatory</span></div></body></html>`;
-  try{
-   const frame=document.createElement("iframe");
-   frame.setAttribute("title","Salary payslip print");
-   frame.style.cssText="position:fixed;width:0;height:0;border:0;right:0;bottom:0";
-   document.body.appendChild(frame);
-   const doc=frame.contentWindow.document;
-   doc.open();doc.write(html);doc.close();
-   frame.contentWindow.focus();
-   frame.contentWindow.print();
-   frame.contentWindow.onafterprint=()=>setTimeout(()=>frame.remove(),500);
-   setTimeout(()=>{if(frame.isConnected)frame.remove();},60000);
-  }catch(e){setNotice("Print सुरू करता आले नाही: "+(e?.message||"Browser error"));}
- }
+ function printPayslip(x){setSelectedPayslip(x);setNotice("Payslip स्क्रीनवर उघडला आहे. खालील Print Payslip बटण वापरा.");}
 
  async function approve(){if(!period||!entries.length)return;try{await call("payroll_approve",{month});setNotice("Payroll Approved. Advance Recovery Ledger अपडेट झाली आणि Payslip Numbers तयार झाले.");await loadRegister();await loadAdvances();}catch(e){setNotice("Payroll मंजूर झाले नाही: "+e.message);}}
  return <div style={{display:"grid",gap:16}}>
+  {selectedPayslip&&<section className="panel" id="payslip-preview" style={{background:"#fff",color:"#111",padding:24,border:"2px solid #222"}}>
+   <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",marginBottom:16}}><h2 style={{margin:0}}>Salary Payslip Preview</h2><button type="button" className="secondary" onClick={()=>setSelectedPayslip(null)}>Close</button></div>
+   <h2 style={{textAlign:"center",margin:"8px 0"}}>PUNE NDT SERVICES</h2><h3 style={{textAlign:"center",margin:"4px 0 18px"}}>Salary Payslip — {selectedPayslip.payroll_periods?.period_name||month}</h3>
+   <p><b>Employee:</b> {(Array.isArray(selectedPayslip.employees)?selectedPayslip.employees[0]:selectedPayslip.employees)?.full_name||selectedPayslip.employee_name||"—"} &nbsp; <b>Code:</b> {(Array.isArray(selectedPayslip.employees)?selectedPayslip.employees[0]:selectedPayslip.employees)?.employee_code||"—"}</p>
+   <p><b>Payslip No:</b> {selectedPayslip.payslip_number||"—"} &nbsp; <b>Payment Status:</b> {selectedPayslip.payment_status||"Pending"}</p>
+   <table style={{width:"100%",borderCollapse:"collapse"}}><tbody>{[["Basic",selectedPayslip.basic_amount??selectedPayslip.fixed_salary],["Allowance",selectedPayslip.allowance_amount??0],["Food Allowance",selectedPayslip.food_allowance??0],["Paid Days",selectedPayslip.paid_days],["OT Hours",selectedPayslip.overtime_hours],["Approved Incentive",selectedPayslip.incentive_amount],["Gross Earnings",selectedPayslip.gross_amount],["Advance Recovery",selectedPayslip.advance_recovery],["PF",selectedPayslip.pf_deduction],["ESI",selectedPayslip.esi_deduction],["Professional Tax",selectedPayslip.professional_tax],["TDS",selectedPayslip.tds_deduction],["Other Deductions",selectedPayslip.other_deductions],["Net Pay",selectedPayslip.net_amount]].map(([k,v])=><tr key={k}><td style={{padding:9,border:"1px solid #aaa"}}>{k}</td><td style={{padding:9,border:"1px solid #aaa",textAlign:"right"}}>{["Paid Days","OT Hours"].includes(k)?Number(v||0).toFixed(2):"₹"+Number(v||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}</tbody></table>
+   <div style={{display:"flex",justifyContent:"space-between",marginTop:50}}><span>Employee Signature</span><span>Authorised Signatory</span></div>
+   <p style={{marginTop:20}}><button type="button" onClick={()=>window.print()}>Print Payslip</button></p>
+  </section>}
   <section className="panel"><h2 style={{margin:"0 0 5px"}}>Payroll & Payslip Register</h2><p className="muted" style={{margin:0}}>Owner-approved Attendance, Approved OT आणि Approved Incentive वर आधारित वेतन गणना. Payroll Database मध्ये सेव्ह होते.</p>
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginTop:16}}>
     <label>Salary Month<input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
