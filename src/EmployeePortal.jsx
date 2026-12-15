@@ -130,6 +130,7 @@ export default function EmployeePortal({ client, onSignOut }) {
           <button disabled={busy} className="secondary" onClick={() => mark("out")} style={{ minHeight: 58, fontSize: 18 }}><MapPin size={20}/> {busy ? "Please wait..." : "OUT · Auto Location"}</button>
           <small className="muted">IN आणि OUT करताना मोबाईल GPS Location आपोआप Capture होईल.</small>
         </section> :
+      tab === "leave" ?
         <section style={{ display: "grid", gap: 12 }}>
           <section className="panel"><h2 style={{ marginTop: 0 }}>Leave Application</h2>
             <form onSubmit={submitLeave} style={{ display: "grid", gap: 10 }}>
@@ -156,7 +157,7 @@ export default function EmployeePortal({ client, onSignOut }) {
           <h3>{program.program_number} · {program.program_date}</h3><div>{program.activity} · {program.equipment_serial_number}</div><small className="muted">Source: {program.source_activity_ci} Ci · {program.status}</small>
           {(program.work_program_film_lines || []).map(line => { const actual = actuals[line.id] || {}; const locked = actual.status === "Approved"; return <div key={line.id} style={{ border: "1px solid var(--border,#ddd)", borderRadius: 10, padding: 12, marginTop: 10 }}>
             <strong>{line.customers?.customer_name || "Company"} · {line.film_size}</strong><div className="muted">Plant Qty: {line.plant_quantity} · Planned Films: {line.planned_quantity}</div>
-            <label>Actual Exposed Quantity<input style={field} type="number" min="0" max={line.planned_quantity} disabled={locked || busy} value={actual.actual_quantity ?? ""} onChange={e => setActuals(p => ({ ...p, [line.id]: { ...p[line.id], actual_quantity: e.target.value } }))} /></label>
+            <label>Actual Exposed Quantity<input style={field} type="number" min="0" disabled={locked || busy} value={actual.actual_quantity ?? ""} onChange={e => setActuals(p => ({ ...p, [line.id]: { ...p[line.id], actual_quantity: e.target.value } }))} /></label>
             <div style={{ display: "flex", gap: 8, marginTop: 8 }}><button className="secondary" disabled={locked || busy || actual.actual_quantity === undefined || actual.actual_quantity === ""} onClick={() => saveActual(program,line,false)}>Save Draft</button><button disabled={locked || busy || actual.actual_quantity === undefined || actual.actual_quantity === ""} onClick={() => saveActual(program,line,true)}>Submit for Approval</button></div>
             <small className="muted">Status: {actual.status || "Not Entered"}{locked ? " · Employee Edit Locked" : actual.status === "Pending" ? " · Edit allowed until approval" : ""}</small>{actual.owner_remarks && <small className="muted">Owner Remark: {actual.owner_remarks}</small>}
           </div>; })}
