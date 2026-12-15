@@ -29,7 +29,7 @@ begin
   end if;
 
   v_month := v_period.period_name;
-  if v_month !~ '^[0-9]{4}-[0-9]{2} then raise exception 'Invalid payroll period name'; end if;
+  if v_month !~ '^[0-9]{4}-[0-9]{2}$' then raise exception 'Invalid payroll period name'; end if;
   v_pay_year := split_part(v_month,'-',1)::integer;
   v_pay_month := split_part(v_month,'-',2)::integer;
   if v_pay_month < 1 or v_pay_month > 12 then raise exception 'Invalid payroll period month'; end if;
