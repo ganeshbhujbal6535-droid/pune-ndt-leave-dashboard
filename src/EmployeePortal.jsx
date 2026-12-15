@@ -65,7 +65,7 @@ export default function EmployeePortal({ client, onSignOut }) {
   }
 
   async function mark(action) {
-    if (action === "out" && (exposures === "" || !/^\\d+$/.test(exposures))) {
+    if (action === "out" && (exposures === "" || !/^\d+$/.test(exposures))) {
       setNotice("Total Exposure Count भरा.");
       return;
     }
