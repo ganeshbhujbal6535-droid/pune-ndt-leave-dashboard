@@ -875,7 +875,7 @@ function WorkActualApprovalWorkspace({client}){
   {loading?<section className="panel">Loading approvals...</section>:rows.length===0?<section className="panel muted">अजून Employee Actual Quantity submission नाही.</section>:rows.map(row=>{const line=row.work_program_film_lines||{},program=row.work_programs||{};return <section className="panel" key={row.id} style={{display:"grid",gap:9}}>
    <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}><strong>{program.program_number||"Work Program"} · {program.program_date||""}</strong><span className="pill">{row.status}</span></div>
    <div><b>{line.customers?.customer_name||"Company"} · {line.film_size||""}</b><div className="muted">Employee: {name(row.submitted_by_employee_id)} · Planned: {line.planned_quantity} · Submitted: {row.actual_quantity}</div></div>
-   <label>Owner Quantity Edit<input style={field} type="number" min="0" max={line.planned_quantity} defaultValue={row.actual_quantity} id={"qty-"+row.id}/></label>
+   <label>Owner Quantity Edit (films)<input style={field} type="number" min="0" step="1" defaultValue={row.actual_quantity} id={"qty-"+row.id} aria-label={"Owner editable actual quantity for "+(line.customers?.customer_name||"company")}/><small className="muted">Owner ला Approved झाल्यानंतरही quantity edit करता येईल. Employee edit lock कायम राहील.</small></label>
    <label>Owner Remarks<textarea style={{...field,width:"100%",minHeight:58}} value={remarks[row.id]||""} onChange={e=>setRemarks(p=>({...p,[row.id]:e.target.value}))} placeholder="Optional remarks"/></label>
    <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
     {row.status==="Pending"&&<button disabled={!!busy} onClick={()=>review(row,"Approve")}>Approve</button>}
