@@ -173,7 +173,7 @@ function PayrollWorkspace({client}){
  useEffect(()=>{loadAdvances();},[client]);
  useEffect(()=>{let live=true;(async()=>{try{const [r,b]=await Promise.all([call("leave_admin_list"),call("leave_balance_list")]);if(live){setLeaveRequests(r.requests||[]);setLeaveBalances(b.balances||[]);}}catch(e){if(live)setNotice("Leave माहिती मिळाली नाही: "+e.message);}})();return()=>{live=false};},[client]);
  useEffect(()=>{if(!employee||!month||!payable)return;let live=true;(async()=>{try{const d=await call("payroll_preview",{employee_id:employee,month,payable_days:Number(payable)});if(live){setPreview(d);setMonthly(String(d.fixed_salary||0));}}catch(e){if(live){setPreview(null);setNotice("Payroll माहिती मिळाली नाही: "+e.message);}}})();return()=>{live=false};},[employee,month,payable,client]);
- const num=v=>Math.max(0,Number(v)||0),salary=num(monthly),days=num(payable),paid=Number(preview?.paid_days||0),otHours=Number(preview?.approved_overtime_hours||0),inc=Number(preview?.approved_incentive||0),earned=days?salary*Math.min(paid,days)/days:0,overtime=otHours*num(otRate),gross=earned+overtime+inc,totalDed=num(advance)+num(pf)+num(esi)+num(pt)+num(tds)+num(deduction),net=gross-totalDed;
+ const num=v=>Math.max(0,Number(v)||0),salary=num(monthly),days=num(payable),paid=Number(preview?.paid_days||0),otHours=Number(preview?.approved_overtime_hours||0),inc=Number(preview?.approved_incentive||0),earned=days?salary*Math.min(paid,days)/days:0,overtime=otHours*num(otRate),gross=earned+foodAllowanceAmount+overtime+inc,totalDed=num(advance)+num(pf)+num(esi)+num(pt)+num(tds)+num(deduction),net=gross-totalDed;
  const money=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
  const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
  const input=(label,value,set,step="0.01")=><label>{label}<input style={field} type="number" min="0" step={step} value={value} onChange={e=>set(e.target.value)}/></label>;
@@ -212,7 +212,7 @@ function PayrollWorkspace({client}){
    {loading&&<p>कर्मचारी यादी लोड होत आहे...</p>}
    {preview&&<div style={{marginTop:16}}><p className="muted">Approved Attendance नोंदी: {preview.attendance_records} | Approved Paid Leave: {Number(preview.approved_paid_leave_days||0)} | Paid Days (Present + Approved Leave): {paid} | Approved OT: {otHours.toFixed(2)} तास | Approved Incentive: {money(inc)}</p>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10}}>
-     {[["Earned Salary",earned],["Approved OT",overtime],["Approved Incentive",inc],["Gross Earnings",gross],["Total Deductions",totalDed],["Net Pay",net]].map(([k,v])=><div className="stat" key={k}><small>{k}</small><b>{money(v)}</b></div>)}
+     {[["Earned Salary",earned],["Food Allowance",foodAllowanceAmount],["Approved OT",overtime],["Approved Incentive",inc],["Gross Earnings",gross],["Total Deductions",totalDed],["Net Pay",net]].map(([k,v])=><div className="stat" key={k}><small>{k}</small><b>{money(v)}</b></div>)}
     </div>
    </div>}
    <p className="muted">Paid Days: Present = 1, Half Day = 0.5. Payroll मध्ये दिवस मोजण्यासाठी Attendance Register मधून Owner Approval आवश्यक आहे. OT आणि Incentive फक्त Approved नोंदींमधून घेतले जातात. Statutory deductions सध्या Owner ने तपासून manual भरायच्या आहेत.</p>
