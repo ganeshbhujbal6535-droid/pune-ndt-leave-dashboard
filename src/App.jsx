@@ -862,9 +862,9 @@ function SettingsWorkspace({client}){
 
 
 function WorkActualApprovalWorkspace({client}){
- const [rows,setRows]=useState([]),[employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[remarks,setRemarks]=useState({});
+ const [rows,setRows]=useState([]),[employees,setEmployees]=useState([]),[history,setHistory]=useState([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[remarks,setRemarks]=useState({});
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
- async function load(){setLoading(true);setNotice("");try{const [d,e]=await Promise.all([call("work_actual_review_list"),call("employee_list")]);setRows(d.submissions||[]);setEmployees(e.employees||[]);}catch(err){setNotice("Approval list लोड झाली नाही: "+err.message);}finally{setLoading(false);}}
+ async function load(){setLoading(true);setNotice("");try{const [d,e,h]=await Promise.all([call("work_actual_review_list"),call("employee_list"),call("work_actual_audit_list")]);setRows(d.submissions||[]);setEmployees(e.employees||[]);setHistory(h.history||[]);}catch(err){setNotice("Approval list लोड झाली नाही: "+err.message);}finally{setLoading(false);}}
  useEffect(()=>{load();},[client]);
  async function review(row,decision,qty){if(qty===undefined){const raw=document.getElementById("qty-"+row.id)?.value;qty=Number(raw);}setBusy(row.id);setNotice("");try{const d=await call("work_actual_review",{submission_id:row.id,decision,actual_quantity:qty,owner_remarks:remarks[row.id]||""});setRows(p=>p.map(x=>x.id===row.id?{...x,...d.submission}:x));setNotice(decision==="Approve"?"Actual Quantity मंजूर झाली.":decision==="Reject"?"Submission Reject झाली.":"Quantity अपडेट झाली.");await load();}catch(err){setNotice("Action पूर्ण झाली नाही: "+err.message);}finally{setBusy("");}}
  const field={padding:"9px 11px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:110,font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
@@ -882,7 +882,12 @@ function WorkActualApprovalWorkspace({client}){
     {row.status==="Pending"&&<button className="secondary" disabled={!!busy} onClick={()=>review(row,"Reject")}>Reject</button>}
     <button className="secondary" disabled={!!busy} onClick={()=>{const v=document.getElementById("qty-"+row.id)?.value;review(row,"Edit",Number(v));}}>Save Owner Edit</button>
    </div>
-   {row.owner_remarks&&<small className="muted">Previous Owner Remark: {row.owner_remarks}</small>}
+   {row.owner_remarks&&<small className="muted">Owner Remark: {row.owner_remarks}</small>}
+   {history.filter(h=>h.submission_id===row.id).length>0&&<details><summary>Quantity Audit History ({history.filter(h=>h.submission_id===row.id).length})</summary>
+    {history.filter(h=>h.submission_id===row.id).map(h=><div key={h.id} className="muted" style={{padding:"6px 0",borderTop:"1px solid var(--border,#ddd)"}}>
+     {h.old_quantity??"—"} → {h.new_quantity} · {h.change_source} · {new Date(h.created_at).toLocaleString("en-IN")}<br/>{h.note||""}
+    </div>)}
+   </details>}
   </section>})}
  </div>;
 }
