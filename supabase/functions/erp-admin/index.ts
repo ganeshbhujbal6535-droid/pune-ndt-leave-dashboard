@@ -892,7 +892,7 @@ Deno.serve(async (req: Request) => {
           costByCustomer.set(customer.id, (costByCustomer.get(customer.id) ?? 0) + Number(row.amount ?? 0));
         }
       }
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
       const customers = (customersRes.data ?? []).map((customer) => {
         const ownInvoices = invoices.filter((x) => {
           const c = Array.isArray(x.customers) ? x.customers[0] : x.customers;
