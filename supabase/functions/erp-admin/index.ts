@@ -84,6 +84,9 @@ Deno.serve(async (req: Request) => {
     if (action === "health") {
       return json({ success: true, service: "erp-admin", ownerAuthenticated: true });
     }
+    if (["rt_report_save", "rt_report_review_update", "rt_report_next_number", "invoice_save", "invoice_issue", "invoice_next_number"].includes(action)) {
+      throw new Error("RT report preparation and tax invoice creation are handled in external platforms. Historical records remain available for read-only management reporting; use Invoice Tracking for manual external invoice records.");
+    }
 
 
     if (action === "company_save") {
@@ -967,7 +970,7 @@ Deno.serve(async (req: Request) => {
       const [customersRes, invoicesRes, receiptsRes, costsRes] = await Promise.all([
         admin.from("customers").select("id,customer_code,customer_name,gstin,state,is_active").order("customer_name"),
         admin.from("invoice_documents")
-          .select("id,document_type,document_number,document_date,due_date,subtotal,cgst_amount,sgst_amount,igst_amount,tds_amount,total_amount,received_amount,balance_amount,status,customers(id,customer_name,customer_code)")
+          .select("id,document_type,document_number,document_date,due_date,due_days,subtotal,cgst_amount,sgst_amount,igst_amount,tds_amount,total_amount,received_amount,balance_amount,status,customers(id,customer_name,customer_code)")
           .order("document_date", { ascending: false }).limit(3000),
         admin.from("customer_payment_receipts")
           .select("id,receipt_number,invoice_id,payment_date,payment_mode,amount,reference_number,notes,created_at")
@@ -988,7 +991,7 @@ Deno.serve(async (req: Request) => {
           costByCustomer.set(customer.id, (costByCustomer.get(customer.id) ?? 0) + Number(row.amount ?? 0));
         }
       }
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
       const customers = (customersRes.data ?? []).map((customer) => {
         const ownInvoices = invoices.filter((x) => {
           const c = Array.isArray(x.customers) ? x.customers[0] : x.customers;
