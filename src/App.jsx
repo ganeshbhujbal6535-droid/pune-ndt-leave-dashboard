@@ -690,8 +690,30 @@ function ManagementDashboard({client,mode="dashboard"}){
  }
  const stat=(title,value,sub)=><article className="stat" key={title}><div className="stat-head">{title}</div><b>{value}</b><small>{sub}</small></article>;
  const rows=(items,headers,render)=>items?.length?<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:600}}><thead><tr>{headers.map(h=><th key={h} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{h}</th>)}</tr></thead><tbody>{items.map((x,i)=><tr key={x.id||x.request_number||x.report_number||i}>{render(x).map((v,j)=><td key={j} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v??"—"}</td>)}</tr>)}</tbody></table></div>:<p className="muted">या महिन्यात नोंदी उपलब्ध नाहीत.</p>;
+ if(mode==="dashboard") return <div style={{display:"grid",gap:16}}>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><p className="eyebrow">BUSINESS AT A GLANCE</p><h2 style={{margin:"0 0 5px"}}>Business Dashboard</h2><p className="muted" style={{margin:0}}>Quick overview for {month}. Detailed registers are available in Management Reports.</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><label>Month <input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><button className="secondary" onClick={load} disabled={loading}>Refresh</button></div></div>{loading&&<p>Dashboard loading...</p>}{notice&&<p role="status">{notice}</p>}</section>
+  {data&&<>
+   <section className="stats">
+    {stat("Active Employees",data.employees.active,"Total "+data.employees.total+" · Inactive "+data.employees.inactive)}
+    {stat("Attendance Records",data.attendance.records,"Approved OT "+Number(data.attendance.approved_overtime_hours).toFixed(2)+" hrs")}
+    {stat("Pending Leave",data.leave.pending,"Requests awaiting review")}
+    {stat("Active RT Jobs",data.operations.jobs,"Completed "+data.operations.completed_jobs)}
+   </section>
+   <section className="stats">
+    {stat("Payroll Net",money(data.payroll.net),"Gross "+money(data.payroll.gross))}
+    {stat("Salary Paid",money(data.payroll.paid),"Outstanding "+money(data.payroll.outstanding))}
+    {stat("Approved Incentives",money(data.incentives.approved_amount),data.incentives.films+" films")}
+    {stat("Customer Outstanding",money(data.invoices.outstanding),"Invoice total "+money(data.invoices.total))}
+   </section>
+   <section className="columns">
+    <article className="panel"><h3>Attendance Snapshot</h3><p className="muted">{data.range.from} to {data.range.to}</p>{Object.entries(data.attendance.summary||{}).length?Object.entries(data.attendance.summary).map(([k,v])=><div className="module" key={k}><b>{k}</b><em>{v}</em></div>):<p className="muted">No attendance records for this month.</p>}</article>
+    <article className="panel"><h3>Leave Snapshot</h3><div className="module"><b>Pending Requests</b><em>{data.leave.pending}</em></div><div className="module"><b>Approved Requests</b><em>{data.leave.approved}</em></div><div className="module"><b>Approved Leave Days</b><em>{Number(data.leave.days).toFixed(1)}</em></div></article>
+   </section>
+   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:"0 0 4px"}}>Operations Snapshot</h3><p className="muted" style={{margin:0}}>RT reports: {data.operations.rt_reports} · Accepted: {data.operations.accepted_reports}</p></div><button onClick={()=>{}}>Open Management Reports from the left menu</button></div></section>
+  </>}
+ </div>;
  return <div style={{display:"grid",gap:16}}>
-  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>{mode==="dashboard"?"Business Management Dashboard":"Monthly Management Reports"}</h2><p className="muted" style={{margin:0}}>HR, Attendance, Leave, Payroll, Incentives, RT Operations आणि Accounts यांचा एकत्रित आढावा.</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><label>Report Month <input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><button className="secondary" onClick={load} disabled={loading}>Refresh</button>{data&&<button onClick={downloadCsv}>Export CSV</button>}</div></div>{loading&&<p>Report Database मधून लोड होत आहे...</p>}{notice&&<p role="status">{notice}</p>}</section>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>Monthly Management Reports</h2><p className="muted" style={{margin:0}}>HR, Attendance, Leave, Payroll, Incentives, RT Operations आणि Accounts यांचा एकत्रित आढावा.</p></div><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><label>Report Month <input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><button className="secondary" onClick={load} disabled={loading}>Refresh</button>{data&&<button onClick={downloadCsv}>Export CSV</button>}</div></div>{loading&&<p>Report Database मधून लोड होत आहे...</p>}{notice&&<p role="status">{notice}</p>}</section>
   {data&&<>
    <section className="stats">
     {stat("Active Employees",data.employees.active,"Total "+data.employees.total+" · Inactive "+data.employees.inactive)}
