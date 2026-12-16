@@ -84,7 +84,7 @@ Deno.serve(async (req: Request) => {
     if (action === "health") {
       return json({ success: true, service: "erp-admin", ownerAuthenticated: true });
     }
-    if (["rt_report_save", "rt_report_review_update", "rt_report_next_number", "invoice_save", "invoice_issue", "invoice_next_number"].includes(action)) {
+    if (["rt_report_list", "rt_report_save", "rt_report_review_update", "rt_report_next_number", "invoice_save", "invoice_issue", "invoice_next_number"].includes(action)) {
       throw new Error("RT report preparation and tax invoice creation are handled in external platforms. Historical records remain available for read-only management reporting; use Invoice Tracking for manual external invoice records.");
     }
 
