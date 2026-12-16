@@ -320,9 +320,9 @@ function AccountsWorkspace({client}){
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
  async function load(){setLoading(true);try{const d=await call("customer_ledger");const next={customers:d.customers||[],invoices:d.invoices||[],receipts:d.receipts||[]};setData(next);setSelectedCustomer(p=>p||next.customers[0]?.id||"");setInvoiceCustomer(p=>p||next.customers[0]?.id||"");}catch(e){setNotice("Customer Ledger लोड झाला नाही: "+e.message);}finally{setLoading(false);}}
  useEffect(()=>{load();},[client]);
- const eligible=data.invoices.filter(x=>Number(x.balance_amount)>0&&["Issued","Partially Paid","Part Paid","Overdue"].includes(x.status));
+ const eligible=data.invoices.filter(x=>["Tax Invoice","External Invoice"].includes(x.document_type)&&Number(x.balance_amount)>0&&["Issued","Partially Paid","Part Paid","Overdue"].includes(x.status));
  const selected=eligible.find(x=>x.id===invoiceId);
- const ownInvoices=data.invoices.filter(x=>customerOf(x)?.id===selectedCustomer);
+ const ownInvoices=data.invoices.filter(x=>customerOf(x)?.id===selectedCustomer&&["Tax Invoice","External Invoice"].includes(x.document_type));
  const ownReceipts=data.receipts.filter(x=>x.invoice_id&&ownInvoices.some(inv=>inv.id===x.invoice_id));
  const currentCustomer=data.customers.find(x=>x.id===selectedCustomer);
  const totalOutstanding=data.customers.reduce((n,x)=>n+Number(x.outstanding_amount||0),0),totalInvoiced=data.customers.reduce((n,x)=>n+Number(x.invoiced_amount||0),0),totalReceived=data.customers.reduce((n,x)=>n+Number(x.received_amount||0),0);
