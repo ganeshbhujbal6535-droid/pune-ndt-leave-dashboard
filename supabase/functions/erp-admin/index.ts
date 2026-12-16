@@ -995,6 +995,7 @@ Deno.serve(async (req: Request) => {
           return c?.id === customer.id;
         });
         const outstandingInvoices = ownInvoices.filter((x) =>
+          ["Tax Invoice", "External Invoice"].includes(x.document_type) &&
           ["Issued", "Partially Paid", "Part Paid", "Overdue"].includes(x.status) && Number(x.balance_amount) > 0);
         const aging = { current: 0, days_1_30: 0, days_31_60: 0, days_61_90: 0, over_90: 0 };
         for (const invoice of outstandingInvoices) {
@@ -1057,6 +1058,10 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await admin.rpc("erp_next_document_number", { p_document_type: "RT_REPORT", p_year: year });
       if (error) throw error;
       return json({ success: true, report_number: data });
+    }
+
+    if (["rt_report_save", "rt_report_review_update", "rt_report_next_number"].includes(action)) {
+      throw new Error("RT Reports and QC are prepared in the external RT reporting platform. Historical ERP records are retained for reference.");
     }
 
     if (["invoice_save", "invoice_issue", "invoice_next_number"].includes(action)) {
