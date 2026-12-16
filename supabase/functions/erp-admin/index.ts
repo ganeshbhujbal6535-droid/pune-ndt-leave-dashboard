@@ -536,13 +536,26 @@ Deno.serve(async (req: Request) => {
           .or("effective_to.is.null,effective_to.gte." + incentiveDate)
           .order("effective_from", { ascending: false }).limit(1).maybeSingle();
         if (ruleError) throw ruleError;
-        let eligibleFilms = 0, rate = teamSize === 2 ? 7 : 10, amount = 0;
+        const { data: globalRule, error: globalRuleError } = await admin.from("incentive_rules")
+          .select("*").is("employee_id", null).eq("team_size", teamSize).eq("is_active", true)
+          .lte("effective_from", incentiveDate)
+          .or("effective_to.is.null,effective_to.gte." + incentiveDate)
+          .order("effective_from", { ascending: false }).limit(1).maybeSingle();
+        if (globalRuleError) throw globalRuleError;
+        let eligibleFilms = 0;
+        let rate = Number(globalRule?.rate_per_film_per_person ?? (teamSize === 2 ? 7 : 10));
+        let amount = 0;
         let targetBonusAmount = 0, slabBonusAmount = 0, specialBonusAmount = 0;
         let targetFilms = 0, previousPeriodFilms = 0, cumulativeFilms = filmQuantity;
-        let ruleId: string | null = null;
-        let details: any = { rule_type: "existing_team_rule", threshold: teamSize === 2 ? 60 : 0 };
+        let ruleId: string | null = employeeRule?.id ?? globalRule?.id ?? null;
+        let details: any = {
+          rule_type: employeeRule ? "employee_specific" : "existing_global_rule",
+          rule_name: employeeRule?.rule_name ?? globalRule?.rule_name ?? "Default existing rule",
+          threshold: Number(globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0)),
+        };
         if (!employeeRule) {
-          eligibleFilms = Math.max(0, filmQuantity - (teamSize === 2 ? 60 : 0));
+          targetFilms = Number(globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0));
+          eligibleFilms = Math.max(0, filmQuantity - targetFilms);
           amount = eligibleFilms * rate;
         } else {
           ruleId = employeeRule.id;
