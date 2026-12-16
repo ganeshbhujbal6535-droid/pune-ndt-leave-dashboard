@@ -33,7 +33,29 @@ Deno.serve(async (req: Request) => {
       const employeeCode = text(body.employee_code, "Employee ID", 30);
       const password = text(body.password, "Temporary password", 128);
       if (password.length < 8) throw new Error("Password must be at least 8 characters.");
-      const { data: emp, error: empErr } = await admin.from("employees")
+      if (auth.user.id === ownerId && action === "owner_actuals_list") {
+      const { data, error } = await admin.from("rt_job_actuals")
+        .select("id,job_id,employee_id,actual_date,actual_quantity,remarks,status,approved_at,employees(employee_code,full_name),rt_jobs(job_number,project_name,customers(customer_name))")
+        .order("actual_date", { ascending: false }).limit(500);
+      if (error) throw error;
+      return json({ success: true, actuals: data || [] });
+    }
+    if (auth.user.id === ownerId && (action === "owner_actual_approve" || action === "owner_actual_edit")) {
+      const id = text(body.id, "Actual entry ID", 60);
+      const quantity = Number(body.actual_quantity);
+      if (!Number.isInteger(quantity) || quantity < 0 || quantity > 1000000) throw new Error("Actual quantity must be a whole number from 0 to 1,000,000.");
+      const patch: Record<string, unknown> = { actual_quantity: quantity, updated_at: new Date().toISOString() };
+      if (action === "owner_actual_approve") {
+        patch.status = "Approved"; patch.approved_by = auth.user.id; patch.approved_at = new Date().toISOString();
+      }
+      if (typeof body.remarks === "string") patch.remarks = body.remarks.slice(0, 500);
+      const { data, error } = await admin.from("rt_job_actuals").update(patch).eq("id", id)
+        .select("id,actual_date,actual_quantity,remarks,status,approved_at").single();
+      if (error) throw error;
+      return json({ success: true, actual: data });
+    }
+
+    const { data: emp, error: empErr } = await admin.from("employees")
         .select("id,employee_code,full_name,mobile,is_active,auth_user_id").eq("employee_code", employeeCode).maybeSingle();
       if (empErr) throw empErr;
       if (!emp || !emp.is_active) throw new Error("Active employee not found.");
