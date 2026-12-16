@@ -424,9 +424,76 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, attendance: data });
     }
 
+    if (action === "incentive_rule_list") {
+      const { data, error } = await admin.from("incentive_rules")
+        .select("*,employees(employee_code,full_name)")
+        .order("effective_from", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return json({ success: true, rules: data ?? [] });
+    }
+
+    if (action === "incentive_rule_save") {
+      const id = optionalText(body.id, 60);
+      const employeeCode = requiredText(body.employee_id, "Employee", 30);
+      const { data: employee, error: employeeError } = await admin.from("employees")
+        .select("id,employee_code").eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
+      if (employeeError) throw employeeError;
+      if (!employee) throw new Error("Active employee not found.");
+      const ruleName = requiredText(body.rule_name, "Rule name", 100);
+      const effectiveFrom = validDate(requiredText(body.effective_from, "Effective From", 10), "Effective From", true)!;
+      const effectiveTo = body.effective_to ? validDate(body.effective_to, "Effective To", true) : null;
+      if (effectiveTo && effectiveTo < effectiveFrom) throw new Error("Effective To cannot be before Effective From.");
+      const applicablePeriod = requiredText(body.applicable_period, "Applicable period", 20);
+      if (!["Daily", "Weekly", "Monthly", "Quarterly", "Yearly"].includes(applicablePeriod)) {
+        throw new Error("Invalid applicable period.");
+      }
+      const teamSize = Number(body.team_size ?? 1);
+      const targetFilms = Number(body.target_films ?? 0);
+      const rate = Number(body.rate_per_film_per_person ?? 0);
+      const targetBonus = Number(body.target_bonus ?? 0);
+      const extraBonus = Number(body.extra_quantity_bonus ?? 0);
+      const specialBonus = Number(body.special_bonus ?? 0);
+      for (const [label, value] of [["Team size", teamSize], ["Target films", targetFilms], ["Per-film rate", rate],
+        ["Target bonus", targetBonus], ["Extra-film bonus per film", extraBonus], ["Special bonus", specialBonus]]) {
+        if (!Number.isFinite(value) || value < 0 || value > 100000000) throw new Error(label + " must be a valid non-negative number.");
+      }
+      if (!Number.isInteger(teamSize) || teamSize < 1 || teamSize > 15 ||
+          !Number.isInteger(targetFilms) || targetFilms > 1000000) throw new Error("Invalid team size or film target.");
+      const rawSlabs = Array.isArray(body.slab_config) ? body.slab_config : [];
+      if (rawSlabs.length > 20) throw new Error("Maximum 20 incentive slabs are allowed.");
+      const slabs = rawSlabs.map((slab: any) => {
+        const fromFilm = Number(slab.from_film), toFilm = slab.to_film == null || slab.to_film === "" ? null : Number(slab.to_film);
+        const slabRate = Number(slab.rate_per_film);
+        if (!Number.isInteger(fromFilm) || fromFilm < 1 ||
+            (toFilm !== null && (!Number.isInteger(toFilm) || toFilm < fromFilm)) ||
+            !Number.isFinite(slabRate) || slabRate < 0 || slabRate > 1000000) {
+          throw new Error("Each slab needs valid from/to film limits and a non-negative rate.");
+        }
+        return { from_film: fromFilm, to_film: toFilm, rate_per_film: slabRate };
+      }).sort((a: any, b: any) => a.from_film - b.from_film);
+      for (let i = 1; i < slabs.length; i++) {
+        if (slabs[i - 1].to_film == null || slabs[i].from_film <= slabs[i - 1].to_film) {
+          throw new Error("Incentive slabs cannot overlap.");
+        }
+      }
+      const record = {
+        rule_name: ruleName, employee_id: employee.id, team_size: teamSize,
+        free_film_threshold: targetFilms, rate_per_film_per_person: rate,
+        target_films: targetFilms, target_bonus: targetBonus,
+        extra_quantity_bonus: extraBonus, special_bonus: specialBonus,
+        applicable_period: applicablePeriod, slab_config: slabs,
+        effective_from: effectiveFrom, effective_to: effectiveTo, is_active: body.is_active !== false,
+      };
+      const write = id
+        ? await admin.from("incentive_rules").update(record).eq("id", id).select("*,employees(employee_code,full_name)").single()
+        : await admin.from("incentive_rules").insert(record).select("*,employees(employee_code,full_name)").single();
+      if (write.error) throw write.error;
+      return json({ success: true, rule: write.data }, id ? 200 : 201);
+    }
+
     if (action === "incentive_list") {
       const { data, error } = await admin.from("incentive_entries")
-        .select("*,employees(employee_code,full_name)")
+        .select("*,employees(employee_code,full_name),incentive_rules(rule_name,target_films,applicable_period)")
         .order("incentive_date", { ascending: false }).limit(500);
       if (error) throw error;
       return json({ success: true, incentives: data ?? [] });
@@ -445,46 +512,138 @@ Deno.serve(async (req: Request) => {
           new Set(employeeCodes).size !== teamSize) {
         throw new Error("Select one or two different employees according to team size.");
       }
+      const job = requiredText(body.job_reference, "RT Job / Program Reference", 120);
+      const customer = optionalText(body.customer_site, 160);
       const { data: staff, error: staffError } = await admin.from("employees")
-        .select("id,employee_code").in("employee_code", employeeCodes).eq("is_active", true);
+        .select("id,employee_code,full_name").in("employee_code", employeeCodes).eq("is_active", true);
       if (staffError) throw staffError;
       if ((staff ?? []).length !== teamSize) throw new Error("One or more selected employees are not active.");
-      const threshold = teamSize === 2 ? 60 : 0;
-      const eligibleFilms = Math.max(0, filmQuantity - threshold);
-      const rate = teamSize === 2 ? 7 : 10;
-      const amount = eligibleFilms * rate;
-      const job = optionalText(body.job_reference, 120);
-      const customer = optionalText(body.customer_site, 160);
-      const remarks = [job ? "Job: " + job : null, customer ? "Customer/Site: " + customer : null]
-        .filter(Boolean).join(" | ") || null;
-      const records = staff!.map((person) => ({
-        employee_id: person.id,
-        incentive_date: incentiveDate,
-        team_size: teamSize,
-        film_quantity: filmQuantity,
-        eligible_film_quantity: eligibleFilms,
-        rate_per_film: rate,
-        incentive_amount: amount,
-        approval_status: "Draft",
-        remarks,
-      }));
+      const normalizedJob = job.trim().toLowerCase().replace(/\s+/g, " ");
+      const records: any[] = [];
+      let totalTeamAmount = 0;
+      for (const person of staff ?? []) {
+        const sourceKey = person.id + "|" + incentiveDate + "|" + normalizedJob;
+        const { data: existingDuplicate, error: duplicateError } = await admin.from("incentive_entries")
+          .select("id").eq("source_key", sourceKey).maybeSingle();
+        if (duplicateError) throw duplicateError;
+        if (existingDuplicate) throw new Error("या Employee साठी या Job / Date वर Incentive आधीच नोंदवले आहे.");
+        const { data: employeeRule, error: ruleError } = await admin.from("incentive_rules")
+          .select("*").eq("employee_id", person.id).eq("is_active", true)
+          .lte("effective_from", incentiveDate)
+          .or("effective_to.is.null,effective_to.gte." + incentiveDate)
+          .order("effective_from", { ascending: false }).limit(1).maybeSingle();
+        if (ruleError) throw ruleError;
+        let eligibleFilms = 0, rate = teamSize === 2 ? 7 : 10, amount = 0;
+        let targetBonusAmount = 0, slabBonusAmount = 0, specialBonusAmount = 0;
+        let targetFilms = 0, previousPeriodFilms = 0, cumulativeFilms = filmQuantity;
+        let ruleId: string | null = null;
+        let details: any = { rule_type: "existing_team_rule", threshold: teamSize === 2 ? 60 : 0 };
+        if (!employeeRule) {
+          eligibleFilms = Math.max(0, filmQuantity - (teamSize === 2 ? 60 : 0));
+          amount = eligibleFilms * rate;
+        } else {
+          ruleId = employeeRule.id;
+          targetFilms = Number(employeeRule.target_films ?? employeeRule.free_film_threshold ?? 0);
+          const period = employeeRule.applicable_period || "Monthly";
+          const dateObj = new Date(incentiveDate + "T00:00:00Z");
+          let periodStart = incentiveDate, periodEnd = incentiveDate;
+          if (period === "Weekly") {
+            const day = dateObj.getUTCDay(), mondayOffset = (day + 6) % 7;
+            const monday = new Date(dateObj); monday.setUTCDate(dateObj.getUTCDate() - mondayOffset);
+            const sunday = new Date(monday); sunday.setUTCDate(monday.getUTCDate() + 6);
+            periodStart = monday.toISOString().slice(0, 10); periodEnd = sunday.toISOString().slice(0, 10);
+          } else if (period === "Monthly") {
+            periodStart = incentiveDate.slice(0, 7) + "-01";
+            periodEnd = new Date(Date.UTC(dateObj.getUTCFullYear(), dateObj.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+          } else if (period === "Quarterly") {
+            const quarterStartMonth = Math.floor(dateObj.getUTCMonth() / 3) * 3;
+            periodStart = new Date(Date.UTC(dateObj.getUTCFullYear(), quarterStartMonth, 1)).toISOString().slice(0, 10);
+            periodEnd = new Date(Date.UTC(dateObj.getUTCFullYear(), quarterStartMonth + 3, 0)).toISOString().slice(0, 10);
+          } else if (period === "Yearly") {
+            periodStart = dateObj.getUTCFullYear() + "-01-01";
+            periodEnd = dateObj.getUTCFullYear() + "-12-31";
+          }
+          if (employeeRule.effective_from > periodStart) periodStart = employeeRule.effective_from;
+          const { data: priorRows, error: priorError } = await admin.from("incentive_entries")
+            .select("film_quantity").eq("employee_id", person.id).neq("approval_status", "Rejected")
+            .gte("incentive_date", periodStart).lt("incentive_date", incentiveDate);
+          if (priorError) throw priorError;
+          previousPeriodFilms = (priorRows ?? []).reduce((sum: number, row: any) => sum + Number(row.film_quantity || 0), 0);
+          cumulativeFilms = previousPeriodFilms + filmQuantity;
+          eligibleFilms = Math.max(0, cumulativeFilms - targetFilms) - Math.max(0, previousPeriodFilms - targetFilms);
+          const baseRate = Number(employeeRule.rate_per_film_per_person || 0);
+          const slabs = Array.isArray(employeeRule.slab_config) ? employeeRule.slab_config : [];
+          let slabAmount = 0;
+          if (!slabs.length) {
+            slabAmount = eligibleFilms * baseRate;
+          } else {
+            const startFilm = previousPeriodFilms + 1;
+            const endFilm = cumulativeFilms;
+            let cursor = startFilm;
+            while (cursor <= endFilm) {
+              const slab = slabs.find((item: any) => cursor >= Number(item.from_film) &&
+                (item.to_film == null || cursor <= Number(item.to_film)));
+              const slabEnd = slab?.to_film == null ? endFilm :
+                slab ? Math.min(endFilm, Number(slab.to_film)) : endFilm;
+              const segmentEnd = Math.max(cursor, slabEnd);
+              const segmentCount = Math.max(0, segmentEnd - cursor + 1);
+              const segmentEligibleStart = Math.max(cursor, targetFilms + 1);
+              const eligibleCount = Math.max(0, segmentEnd - segmentEligibleStart + 1);
+              slabAmount += eligibleCount * (slab ? Number(slab.rate_per_film) : baseRate);
+              cursor = segmentEnd + 1;
+            }
+          }
+          slabBonusAmount = slabAmount + eligibleFilms * Number(employeeRule.extra_quantity_bonus || 0);
+          if (targetFilms > 0 && previousPeriodFilms < targetFilms && cumulativeFilms >= targetFilms) {
+            targetBonusAmount = Number(employeeRule.target_bonus || 0);
+          }
+          specialBonusAmount = Number(employeeRule.special_bonus || 0);
+          amount = slabBonusAmount + targetBonusAmount + specialBonusAmount;
+          rate = eligibleFilms > 0 ? slabBonusAmount / eligibleFilms : baseRate;
+          details = {
+            rule_type: "employee_specific", rule_name: employeeRule.rule_name, applicable_period: period,
+            period_start: periodStart, period_end: periodEnd, previous_period_films: previousPeriodFilms,
+            current_film_quantity: filmQuantity, cumulative_films: cumulativeFilms,
+            target_films: targetFilms, eligible_films: eligibleFilms, slabs,
+            base_rate: baseRate, extra_quantity_bonus_per_film: Number(employeeRule.extra_quantity_bonus || 0),
+            target_bonus: targetBonusAmount, special_bonus: specialBonusAmount,
+          };
+        }
+        totalTeamAmount += amount;
+        records.push({
+          employee_id: person.id, incentive_date: incentiveDate, team_size: teamSize,
+          film_quantity: filmQuantity, eligible_film_quantity: eligibleFilms, rate_per_film: rate,
+          incentive_amount: amount, approval_status: "Draft", remarks: [job ? "Job: " + job : null,
+            customer ? "Customer/Site: " + customer : null].filter(Boolean).join(" | ") || null,
+          incentive_rule_id: ruleId, target_films: targetFilms, target_bonus_amount: targetBonusAmount,
+          slab_bonus_amount: slabBonusAmount, special_bonus_amount: specialBonusAmount,
+          calculation_details: details, source_key: sourceKey,
+        });
+      }
       const { data, error } = await admin.from("incentive_entries")
         .insert(records).select("*,employees(employee_code,full_name)");
       if (error) throw error;
-      return json({ success: true, incentives: data ?? [], eligible_films: eligibleFilms,
-        per_person_amount: amount, team_total: amount * teamSize }, 201);
+      return json({ success: true, incentives: data ?? [], per_person_amount: records[0]?.incentive_amount ?? 0,
+        team_total: totalTeamAmount, calculations: records.map((record: any) => ({
+          employee_id: record.employee_id, eligible_films: record.eligible_film_quantity,
+          incentive_amount: record.incentive_amount, target_bonus: record.target_bonus_amount,
+          slab_bonus: record.slab_bonus_amount, special_bonus: record.special_bonus_amount,
+        })) }, 201);
     }
 
-    if (action === "incentive_approve") {
+    if (action === "incentive_approve" || action === "incentive_reject") {
       const id = requiredText(body.id, "Incentive record ID", 60);
+      const status = action === "incentive_approve" ? "Approved" : "Rejected";
       const { data, error } = await admin.from("incentive_entries").update({
-        approval_status: "Approved", approved_by: authData.user.id, approved_at: new Date().toISOString(),
+        approval_status: status,
+        approved_by: authData.user.id,
+        approved_at: new Date().toISOString(),
+        remarks: optionalText(body.remarks, 1000),
       }).eq("id", id).eq("approval_status", "Draft")
         .select("*,employees(employee_code,full_name)").single();
       if (error) throw error;
       return json({ success: true, incentive: data });
     }
-
 
     if (action === "advance_list") {
       const { data, error } = await admin.from("employee_advances")
