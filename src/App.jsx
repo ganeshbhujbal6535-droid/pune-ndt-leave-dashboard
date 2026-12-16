@@ -737,19 +737,23 @@ function ManagementDashboard({client,mode="dashboard"}){
   {data&&<>
    <section className="stats">
     {stat("Active Employees",data.employees.active,"Total "+data.employees.total+" · Inactive "+data.employees.inactive)}
-    {stat("Attendance Records",data.attendance.records,"Approved OT "+Number(data.attendance.approved_overtime_hours).toFixed(2)+" hrs")}
-    {stat("Pending Leave",data.leave.pending,"Requests awaiting review")}
-    {stat("Active RT Jobs",data.operations.jobs,"Completed "+data.operations.completed_jobs)}
+    {stat("Today's Attendance",data.attendance.today_records,"Present "+Number(data.attendance.today_summary?.Present||0)+" · Half Day "+Number(data.attendance.today_summary?.["Half Day"]||0))}
+    {stat("Pending Leave Approvals",data.leave.pending,"Requests awaiting Owner review")}
+    {stat("Payroll Summary",money(data.payroll.net),"Gross "+money(data.payroll.gross)+" · Paid "+money(data.payroll.paid))}
    </section>
    <section className="stats">
-    {stat("Payroll Net",money(data.payroll.net),"Gross "+money(data.payroll.gross))}
-    {stat("Salary Paid",money(data.payroll.paid),"Outstanding "+money(data.payroll.outstanding))}
-    {stat("Approved Incentives",money(data.incentives.approved_amount),data.incentives.films+" films")}
-    {stat("Customer Outstanding",money(data.invoices.outstanding),"Invoice total "+money(data.invoices.total))}
+    {stat("Incentive Summary",money(data.incentives.approved_amount),data.incentives.films+" films · approved amount")}
+    {stat("Customer Outstanding",money(data.invoices.outstanding),"All recorded invoices")}
+    {stat("Overdue Invoices",data.invoices.overdue_count,money(data.invoices.overdue_amount)+" overdue balance")}
+    {stat("Overall Business Performance",money(data.business_performance.profit_loss),"Revenue "+money(data.business_performance.recorded_revenue)+" · Costs "+money(data.business_performance.recorded_costs))}
    </section>
    <section className="columns">
-    <article className="panel"><h3>Attendance Snapshot</h3><p className="muted">{data.range.from} to {data.range.to}</p>{Object.entries(data.attendance.summary||{}).length?Object.entries(data.attendance.summary).map(([k,v])=><div className="module" key={k}><b>{k}</b><em>{v}</em></div>):<p className="muted">No attendance records for this month.</p>}</article>
+    <article className="panel"><h3>Attendance Snapshot</h3><p className="muted">{data.range.from} to {data.range.to}</p>{Object.entries(data.attendance.summary||{}).length?Object.entries(data.attendance.summary).map(([k,v])=><div key={k} style={{display:"grid",gridTemplateColumns:"100px 1fr 36px",gap:10,alignItems:"center",margin:"12px 0"}}><b>{k}</b><div style={{height:10,background:"var(--surface-muted,#edf1f6)",borderRadius:99,overflow:"hidden"}}><div style={{height:"100%",width:(Number(v)/Math.max(1,...Object.values(data.attendance.summary).map(Number))*100)+"%",background:"#2563eb",borderRadius:99}}/></div><strong>{v}</strong></div>):<p className="muted">No attendance records for this month.</p>}</article>
+    <article className="panel"><h3>Invoice Collection Snapshot</h3><p className="muted">Actual recorded invoice portfolio</p>{[["Invoiced",data.invoices.portfolio_total],["Collected",data.invoices.portfolio_received],["Outstanding",data.invoices.outstanding],["Overdue",data.invoices.overdue_amount]].map(([k,v])=><div key={k} style={{margin:"12px 0"}}><div style={{display:"flex",justifyContent:"space-between",gap:8}}><b>{k}</b><strong>{money(v)}</strong></div><div style={{height:9,background:"var(--surface-muted,#edf1f6)",borderRadius:99,overflow:"hidden",marginTop:5}}><div style={{height:"100%",width:(Number(v)/Math.max(1,Number(data.invoices.portfolio_total)||0)*100)+"%",background:k==="Overdue"?"#ea580c":k==="Collected"?"#16a34a":"#2563eb",borderRadius:99}}/></div></div>)}<p className="muted">Collection Rate: {Number(data.invoices.collection_rate||0).toFixed(1)}%</p></article>
+   </section>
+   <section className="columns">
     <article className="panel"><h3>Leave Snapshot</h3><div className="module"><b>Pending Requests</b><em>{data.leave.pending}</em></div><div className="module"><b>Approved Requests</b><em>{data.leave.approved}</em></div><div className="module"><b>Approved Leave Days</b><em>{Number(data.leave.days).toFixed(1)}</em></div></article>
+    <article className="panel"><h3>Recorded Business Performance</h3><div className="module"><b>Revenue</b><em>{money(data.business_performance.recorded_revenue)}</em></div><div className="module"><b>Costs</b><em>{money(data.business_performance.recorded_costs)}</em></div><div className="module"><b>Profit / Loss</b><em>{money(data.business_performance.profit_loss)}</em></div><p className="muted">Based only on Revenue and Cost entries actually recorded in RT Job Costing.</p></article>
    </section>
    <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:"0 0 4px"}}>Operations Snapshot</h3><p className="muted" style={{margin:0}}>RT reports: {data.operations.rt_reports} · Accepted: {data.operations.accepted_reports}</p></div><span className="muted">Detailed registers and exports: Management Reports module</span></div></section>
   </>}
