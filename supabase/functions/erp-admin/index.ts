@@ -575,7 +575,51 @@ Deno.serve(async (req: Request) => {
           .select("*,employees(employee_code,full_name),payroll_periods(period_name,status)")
           .eq("payroll_period_id", period.id).order("created_at");
         if (error) throw error;
-        return json({ success: true, period, entries: data ?? [] });
+        const employeeIds = [...new Set((data ?? []).map((entry: any) => entry.employee_id).filter(Boolean))];
+        const [yearText, monthText] = month.split("-");
+        const yearNumber = Number(yearText), monthNumber = Number(monthText);
+        const fyStartYear = monthNumber >= 4 ? yearNumber : yearNumber - 1;
+        const financialYear = String(fyStartYear) + "-" + String(fyStartYear + 1).slice(-2);
+        const [balancesResult, leaveResult] = await Promise.all([
+          employeeIds.length ? admin.from("leave_balances")
+            .select("employee_id,leave_type,opening_days,credited_days,used_days,adjusted_days")
+            .in("employee_id", employeeIds).eq("financial_year", financialYear)
+            .in("leave_type", ["CL", "SL", "EL"]) : Promise.resolve({ data: [], error: null }),
+          employeeIds.length ? admin.from("leave_requests")
+            .select("employee_id,start_date,end_date,total_days,status")
+            .in("employee_id", employeeIds).eq("status", "Approved")
+            .lte("start_date", endDate).gte("end_date", startDate) : Promise.resolve({ data: [], error: null }),
+        ]);
+        if (balancesResult.error) throw balancesResult.error;
+        if (leaveResult.error) throw leaveResult.error;
+        const leaveSummaryByEmployee = new Map<string, any>();
+        for (const employeeId of employeeIds) {
+          const ownBalances = (balancesResult.data ?? []).filter((row: any) => row.employee_id === employeeId);
+          const entitlement = ownBalances.reduce((sum: number, row: any) =>
+            sum + Number(row.opening_days || 0) + Number(row.credited_days || 0), 0);
+          const balance = ownBalances.reduce((sum: number, row: any) =>
+            sum + Number(row.opening_days || 0) + Number(row.credited_days || 0) +
+              Number(row.adjusted_days || 0) - Number(row.used_days || 0), 0);
+          const taken = (leaveResult.data ?? []).filter((row: any) => row.employee_id === employeeId)
+            .reduce((sum: number, row: any) => {
+              const overlapStart = row.start_date > startDate ? row.start_date : startDate;
+              const overlapEnd = row.end_date < endDate ? row.end_date : endDate;
+              if (overlapStart > overlapEnd) return sum;
+              const totalSpan = Math.max(1, Math.floor((Date.parse(row.end_date + "T00:00:00Z") - Date.parse(row.start_date + "T00:00:00Z")) / 86400000) + 1);
+              const overlapSpan = Math.floor((Date.parse(overlapEnd + "T00:00:00Z") - Date.parse(overlapStart + "T00:00:00Z")) / 86400000) + 1;
+              return sum + Number(row.total_days || 0) * overlapSpan / totalSpan;
+            }, 0);
+          leaveSummaryByEmployee.set(employeeId, {
+            total_entitlement: entitlement,
+            balance_leave: Math.max(0, balance),
+            leave_taken: taken,
+          });
+        }
+        const entries = (data ?? []).map((entry: any) => ({
+          ...entry, leave_summary: leaveSummaryByEmployee.get(entry.employee_id) ??
+            { total_entitlement: 0, balance_leave: 0, leave_taken: 0 },
+        }));
+        return json({ success: true, period, entries });
       }
 
       if (action === "payroll_approve") {
