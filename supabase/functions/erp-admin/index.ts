@@ -1050,6 +1050,10 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, report_number: data });
     }
 
+    if (["invoice_save", "invoice_issue", "invoice_next_number"].includes(action)) {
+      throw new Error("Tax invoice creation and issue are disabled in this ERP. Use the external invoice platform and record the details in Invoice Tracking.");
+    }
+
     if (action === "invoice_tracking_create") {
       const customerId = requiredText(body.customer_id, "Customer", 80);
       const invoiceNumber = requiredText(body.invoice_number, "Invoice Number", 60);
