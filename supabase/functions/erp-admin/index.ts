@@ -986,7 +986,7 @@ Deno.serve(async (req: Request) => {
           return c?.id === customer.id;
         });
         const outstandingInvoices = ownInvoices.filter((x) =>
-          ["Issued", "Partially Paid"].includes(x.status) && Number(x.balance_amount) > 0);
+          ["Issued", "Partially Paid", "Part Paid", "Overdue"].includes(x.status) && Number(x.balance_amount) > 0);
         const aging = { current: 0, days_1_30: 0, days_31_60: 0, days_61_90: 0, over_90: 0 };
         for (const invoice of outstandingInvoices) {
           const due = invoice.due_date || invoice.document_date;
@@ -995,7 +995,8 @@ Deno.serve(async (req: Request) => {
             days <= 60 ? "days_31_60" : days <= 90 ? "days_61_90" : "over_90";
           aging[key] += Number(invoice.balance_amount || 0);
         }
-        const invoiced = ownInvoices.filter(x => x.document_type === "Tax Invoice" && x.status !== "Draft");
+        const invoiced = ownInvoices.filter(x =>
+          ["Tax Invoice", "External Invoice"].includes(x.document_type) && !["Draft", "Cancelled"].includes(x.status));
         const invoicedAmount = invoiced.reduce((n,x)=>n+Number(x.total_amount||0),0);
         const receivedAmount = invoiced.reduce((n,x)=>n+Number(x.received_amount||0),0);
         const outstandingAmount = outstandingInvoices.reduce((n,x)=>n+Number(x.balance_amount||0),0);
@@ -1004,7 +1005,16 @@ Deno.serve(async (req: Request) => {
           received_amount: receivedAmount, outstanding_amount: outstandingAmount, aging,
           job_cost_total: jobCostTotal, estimated_customer_contribution: invoicedAmount - jobCostTotal };
       });
-      return json({ success: true, customers, invoices, receipts });
+      const invoiceDetails = invoices.map((invoice: any) => {
+        const dueDate = invoice.due_date || invoice.document_date;
+        const overdueDays = Number(invoice.balance_amount || 0) > 0 && dueDate < today
+          ? Math.floor((Date.parse(today + "T00:00:00Z") - Date.parse(dueDate + "T00:00:00Z")) / 86400000) : 0;
+        const paymentStatus = Number(invoice.balance_amount || 0) <= 0 ? "Paid" :
+          Number(invoice.received_amount || 0) > 0 ? "Part Payment" :
+          overdueDays > 0 ? "Overdue" : "Pending";
+        return { ...invoice, overdue_days: overdueDays, payment_status: paymentStatus };
+      });
+      return json({ success: true, customers, invoices: invoiceDetails, receipts });
     }
 
     if (action === "invoice_list") {
@@ -1038,6 +1048,37 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await admin.rpc("erp_next_document_number", { p_document_type: "RT_REPORT", p_year: year });
       if (error) throw error;
       return json({ success: true, report_number: data });
+    }
+
+    if (action === "invoice_tracking_create") {
+      const customerId = requiredText(body.customer_id, "Customer", 80);
+      const invoiceNumber = requiredText(body.invoice_number, "Invoice Number", 60);
+      const invoiceDate = validDate(requiredText(body.invoice_date, "Invoice Date", 10), "Invoice Date", true)!;
+      const invoiceAmount = Number(body.invoice_amount);
+      const dueDays = Number(body.due_days);
+      if (!Number.isFinite(invoiceAmount) || invoiceAmount <= 0 || invoiceAmount > 1000000000) {
+        throw new Error("Invoice Amount must be a valid positive amount.");
+      }
+      if (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 3650) {
+        throw new Error("Due Days must be a whole number between 0 and 3650.");
+      }
+      const { data: customer, error: customerError } = await admin.from("customers")
+        .select("id,customer_code,customer_name").eq("id", customerId).eq("is_active", true).maybeSingle();
+      if (customerError) throw customerError;
+      if (!customer) throw new Error("Select an active customer from Customer Master.");
+      const due = new Date(invoiceDate + "T00:00:00Z");
+      due.setUTCDate(due.getUTCDate() + dueDays);
+      const dueDate = due.toISOString().slice(0, 10);
+      const { data, error } = await admin.from("invoice_documents").insert({
+        document_type: "External Invoice", document_number: invoiceNumber,
+        document_date: invoiceDate, due_date: dueDate, due_days: dueDays,
+        customer_id: customer.id, subtotal: invoiceAmount,
+        cgst_amount: 0, sgst_amount: 0, igst_amount: 0, tds_rate: 0, tds_amount: 0,
+        total_amount: invoiceAmount, received_amount: 0, balance_amount: invoiceAmount,
+        status: "Issued", notes: optionalText(body.remarks, 1000),
+      }).select("*,customers(customer_code,customer_name)").single();
+      if (error) throw error;
+      return json({ success: true, invoice: data }, 201);
     }
 
     if (action === "invoice_save") {
