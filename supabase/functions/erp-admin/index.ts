@@ -1740,9 +1740,10 @@ Deno.serve(async (req: Request) => {
       const [year, monthNo] = month.split("-").map(Number);
       const from = `${month}-01`;
       const to = new Date(Date.UTC(year, monthNo, 0)).toISOString().slice(0,10);
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
       const [
         employeesRes, attendanceRes, leaveRes, periodRes, incentivesRes,
-        jobsRes, reportsRes, invoicesRes, balancesRes
+        jobsRes, reportsRes, invoicesRes, balancesRes, todayAttendanceRes, overdueInvoicesRes, portfolioInvoicesRes, jobFinancialsRes
       ] = await Promise.all([
         admin.from("employees").select("id,employee_code,full_name,is_active,fixed_monthly_salary").order("employee_code"),
         admin.from("attendance_records").select("attendance_status,worked_minutes,approved_overtime_minutes,employees(employee_code,full_name)").gte("attendance_date",from).lte("attendance_date",to),
@@ -1752,9 +1753,13 @@ Deno.serve(async (req: Request) => {
         admin.from("rt_jobs").select("id,job_number,project_name,status,priority,planned_date").gte("planned_date",from).lte("planned_date",to),
         admin.from("rt_reports").select("id,report_number,overall_result,report_date").gte("report_date",from).lte("report_date",to),
         admin.from("invoice_documents").select("id,document_type,document_number,total_amount,balance_amount,status").gte("document_date",from).lte("document_date",to),
-        admin.from("leave_balances").select("leave_type,opening_days,credited_days,used_days,adjusted_days,employees(employee_code,full_name)")
+        admin.from("leave_balances").select("leave_type,opening_days,credited_days,used_days,adjusted_days,employees(employee_code,full_name)"),
+        admin.from("attendance_records").select("attendance_status").eq("attendance_date", today),
+        admin.from("invoice_documents").select("id,document_type,total_amount,received_amount,balance_amount,due_date,status").in("document_type", ["Tax Invoice","External Invoice"]).gt("balance_amount", 0).lt("due_date", today).in("status", ["Issued","Partially Paid","Part Paid","Overdue"]),
+        admin.from("invoice_documents").select("id,document_type,total_amount,received_amount,balance_amount,status").in("document_type", ["Tax Invoice","External Invoice"]).not("status", "in", "(Draft,Cancelled)"),
+        admin.from("rt_job_cost_entries").select("entry_type,amount")
       ]);
-      for (const result of [employeesRes,attendanceRes,leaveRes,periodRes,incentivesRes,jobsRes,reportsRes,invoicesRes,balancesRes]) {
+      for (const result of [employeesRes,attendanceRes,leaveRes,periodRes,incentivesRes,jobsRes,reportsRes,invoicesRes,balancesRes,todayAttendanceRes,overdueInvoicesRes,portfolioInvoicesRes,jobFinancialsRes]) {
         if (result.error) throw result.error;
       }
       const employees = employeesRes.data ?? [];
@@ -1782,15 +1787,23 @@ Deno.serve(async (req: Request) => {
       const payroll = payrollEntries.map(e=>({...e,paid_amount:paidByEntry.get(e.id)||0,outstanding_amount:Math.max(0,Number(e.net_amount)-(paidByEntry.get(e.id)||0))}));
       const sum=(rows:any[],key:string)=>rows.reduce((n,x)=>n+Number(x[key]||0),0);
       const invoiceRows=invoicesRes.data??[];
+      const portfolioRows=portfolioInvoicesRes.data??[];
+      const overdueRows=overdueInvoicesRes.data??[];
+      const jobFinancials=jobFinancialsRes.data??[];
+      const businessRevenue=sum(jobFinancials.filter(x=>x.entry_type==="Revenue"),"amount");
+      const businessCosts=sum(jobFinancials.filter(x=>x.entry_type==="Cost"),"amount");
+      const portfolioTotal=sum(portfolioRows,"total_amount");
+      const portfolioReceived=sum(portfolioRows,"received_amount");
       return json({success:true,month,range:{from,to},
         employees:{active:employees.filter(x=>x.is_active).length,inactive:employees.filter(x=>!x.is_active).length,total:employees.length},
-        attendance:{records:attendance.length,summary:attendanceSummary,approved_overtime_hours:sum(attendance,"approved_overtime_minutes")/60},
+        attendance:{records:attendance.length,today_records:(todayAttendanceRes.data??[]).length,today_summary:(todayAttendanceRes.data??[]).reduce((acc:any,row:any)=>{acc[row.attendance_status]=(acc[row.attendance_status]||0)+1;return acc;},{}),summary:attendanceSummary,approved_overtime_hours:sum(attendance,"approved_overtime_minutes")/60},
         leave:{requests:leaveRequests.length,pending:leaveRequests.filter(x=>x.status==="Pending").length,approved:leaveRequests.filter(x=>x.status==="Approved").length,days:sum(leaveRequests.filter(x=>x.status==="Approved"),"total_days"),items:leaveRequests},
         leave_balances:balancesRes.data??[],
         payroll:{period:payrollPeriod,employees:payroll.length,gross:sum(payroll,"gross_amount"),net:sum(payroll,"net_amount"),paid:sum(payroll,"paid_amount"),outstanding:sum(payroll,"outstanding_amount"),entries:payroll},
         incentives:{entries:(incentivesRes.data??[]).length,approved_amount:sum((incentivesRes.data??[]).filter(x=>x.approval_status==="Approved"),"incentive_amount"),films:sum(incentivesRes.data??[],"film_quantity"),eligible_films:sum(incentivesRes.data??[],"eligible_film_quantity")},
         operations:{jobs:(jobsRes.data??[]).length,completed_jobs:(jobsRes.data??[]).filter(x=>x.status==="Completed").length,rt_reports:(reportsRes.data??[]).length,accepted_reports:(reportsRes.data??[]).filter(x=>x.overall_result==="Accepted").length,jobs_list:jobsRes.data??[],reports_list:reportsRes.data??[]},
-        invoices:{count:invoiceRows.length,total:sum(invoiceRows,"total_amount"),outstanding:sum(invoiceRows,"balance_amount"),items:invoiceRows}
+        invoices:{count:invoiceRows.length,total:sum(invoiceRows,"total_amount"),outstanding:sum(portfolioRows,"balance_amount"),overdue_count:overdueRows.length,overdue_amount:sum(overdueRows,"balance_amount"),portfolio_total:portfolioTotal,portfolio_received:portfolioReceived,collection_rate:portfolioTotal>0?portfolioReceived/portfolioTotal*100:0,items:invoiceRows},
+        business_performance:{recorded_revenue:businessRevenue,recorded_costs:businessCosts,profit_loss:businessRevenue-businessCosts,records:jobFinancials.length}
       });
     }
 
