@@ -1045,8 +1045,8 @@ Deno.serve(async (req: Request) => {
         const overdueDays = Number(invoice.balance_amount || 0) > 0 && dueDate < today
           ? Math.floor((Date.parse(today + "T00:00:00Z") - Date.parse(dueDate + "T00:00:00Z")) / 86400000) : 0;
         const paymentStatus = Number(invoice.balance_amount || 0) <= 0 ? "Paid" :
-          Number(invoice.received_amount || 0) > 0 ? "Part Payment" :
-          overdueDays > 0 ? "Overdue" : "Pending";
+          overdueDays > 0 ? "Overdue" :
+          Number(invoice.received_amount || 0) > 0 ? "Part Payment" : "Pending";
         return { ...invoice, overdue_days: overdueDays, payment_status: paymentStatus };
       });
       return json({ success: true, customers, invoices: invoiceDetails, receipts });
