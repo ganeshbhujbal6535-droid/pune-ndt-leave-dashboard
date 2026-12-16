@@ -566,7 +566,7 @@ Deno.serve(async (req: Request) => {
           if (employeeRule.effective_from > periodStart) periodStart = employeeRule.effective_from;
           const { data: priorRows, error: priorError } = await admin.from("incentive_entries")
             .select("film_quantity").eq("employee_id", person.id).neq("approval_status", "Rejected")
-            .gte("incentive_date", periodStart).lt("incentive_date", incentiveDate);
+            .gte("incentive_date", periodStart).lte("incentive_date", incentiveDate);
           if (priorError) throw priorError;
           previousPeriodFilms = (priorRows ?? []).reduce((sum: number, row: any) => sum + Number(row.film_quantity || 0), 0);
           cumulativeFilms = previousPeriodFilms + filmQuantity;
