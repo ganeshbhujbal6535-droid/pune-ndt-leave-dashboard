@@ -745,7 +745,7 @@ function ManagementDashboard({client,mode="dashboard"}){
    <section className="stats">
     {stat("Active Employees",data.employees.active,"Total "+data.employees.total+" · Inactive "+data.employees.inactive)}
     {stat("Today's Attendance",data.attendance.today_records,"Present "+Number(data.attendance.today_summary?.Present||0)+" · Half Day "+Number(data.attendance.today_summary?.["Half Day"]||0))}
-    {stat("Pending Leave Approvals",data.leave.pending,"Requests awaiting Owner review")}
+    {stat("Pending Leave Approvals",data.leave.pending_all,"Requests awaiting Owner review")}
     {stat("Payroll Summary",money(data.payroll.net),"Gross "+money(data.payroll.gross)+" · Paid "+money(data.payroll.paid))}
    </section>
    <section className="stats">
