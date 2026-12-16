@@ -128,7 +128,7 @@ Deno.serve(async (req: Request) => {
         joining_date: row.joining_date ?? "",
         weekly_off: row.weekly_off ?? "Sunday",
         fixed_monthly_salary: Number(row.fixed_monthly_salary ?? 0),
-        basic_salary: Number(row.basic_salary ?? row.fixed_monthly_salary ?? 0),
+        basic_salary: Number(row.basic_salary || (Number(row.monthly_allowance || 0) === 0 ? row.fixed_monthly_salary : 0) || 0),
         monthly_allowance: Number(row.monthly_allowance ?? 0),
         food_allowance_per_day: Number(row.food_allowance_per_day ?? 0),
         bank_name: row.bank_name ?? "",
@@ -155,7 +155,7 @@ Deno.serve(async (req: Request) => {
       if (bank_account_last4 && !/^\d{4}$/.test(bank_account_last4)) throw new Error("Bank account last four digits must be numeric.");
       if (ifsc_code && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc_code)) throw new Error("Invalid IFSC code.");
       const { data, error } = await admin.from("employees").insert({
-        employee_code, full_name, mobile, designation, joining_date, weekly_off, basic_salary, monthly_allowance, food_allowance_per_day, bank_name, bank_account_last4, ifsc_code,
+        employee_code, full_name, mobile, designation, joining_date, weekly_off, fixed_monthly_salary: basic_salary + monthly_allowance, basic_salary, monthly_allowance, food_allowance_per_day, bank_name, bank_account_last4,
       }).select(employeeSelect).single();
       if (error) throw error;
       return json({ success: true, employee: data }, 201);
@@ -174,6 +174,7 @@ Deno.serve(async (req: Request) => {
         designation: optionalText(body.designation, 100),
         joining_date: optionalText(body.joining_date, 10),
         weekly_off: optionalText(body.weekly_off, 20) ?? "Sunday",
+        fixed_monthly_salary: Math.max(0, Number(body.basic_salary) || 0) + Math.max(0, Number(body.monthly_allowance) || 0),
         basic_salary: Math.max(0, Number(body.basic_salary) || 0),
         monthly_allowance: Math.max(0, Number(body.monthly_allowance) || 0),
         food_allowance_per_day: Math.max(0, Number(body.food_allowance_per_day) || 0),
@@ -642,7 +643,7 @@ Deno.serve(async (req: Request) => {
 
       if (action === "payroll_preview") {
         return json({ success: true, employee: { employee_id: employee.employee_code, employee_name: employee.full_name },
-          fixed_salary: Number(employee.fixed_monthly_salary || 0), basic_salary: Number(employee.basic_salary ?? employee.fixed_monthly_salary ?? 0),
+          fixed_salary: Number(employee.fixed_monthly_salary || 0), basic_salary: Number(employee.basic_salary || (Number(employee.monthly_allowance || 0) === 0 ? employee.fixed_monthly_salary : 0) || 0),
           monthly_allowance: Number(employee.monthly_allowance || 0), food_allowance_per_day: Number(employee.food_allowance_per_day || 0),
           food_allowance_days: foodAllowanceDays, paid_days: paidDays,
           approved_overtime_hours: approvedOtHours, approved_incentive: approvedIncentive,
