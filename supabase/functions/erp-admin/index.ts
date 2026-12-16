@@ -1757,7 +1757,7 @@ Deno.serve(async (req: Request) => {
       const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
       const [
         employeesRes, attendanceRes, leaveRes, periodRes, incentivesRes,
-        jobsRes, reportsRes, invoicesRes, balancesRes, todayAttendanceRes, overdueInvoicesRes, portfolioInvoicesRes, jobFinancialsRes
+        jobsRes, reportsRes, invoicesRes, balancesRes, todayAttendanceRes, overdueInvoicesRes, portfolioInvoicesRes, jobFinancialsRes, pendingLeaveCountRes
       ] = await Promise.all([
         admin.from("employees").select("id,employee_code,full_name,is_active,fixed_monthly_salary").order("employee_code"),
         admin.from("attendance_records").select("attendance_status,worked_minutes,approved_overtime_minutes,employees(employee_code,full_name)").gte("attendance_date",from).lte("attendance_date",to),
@@ -1771,9 +1771,10 @@ Deno.serve(async (req: Request) => {
         admin.from("attendance_records").select("attendance_status").eq("attendance_date", today),
         admin.from("invoice_documents").select("id,document_type,total_amount,received_amount,balance_amount,due_date,status").in("document_type", ["Tax Invoice","External Invoice"]).gt("balance_amount", 0).lt("due_date", today).in("status", ["Issued","Partially Paid","Part Paid","Overdue"]),
         admin.from("invoice_documents").select("id,document_type,total_amount,received_amount,balance_amount,status").in("document_type", ["Tax Invoice","External Invoice"]).not("status", "in", "(Draft,Cancelled)"),
-        admin.from("rt_job_cost_entries").select("entry_type,amount")
+        admin.from("rt_job_cost_entries").select("entry_type,amount"),
+        admin.from("leave_requests").select("id", { count: "exact", head: true }).eq("status", "Pending")
       ]);
-      for (const result of [employeesRes,attendanceRes,leaveRes,periodRes,incentivesRes,jobsRes,reportsRes,invoicesRes,balancesRes,todayAttendanceRes,overdueInvoicesRes,portfolioInvoicesRes,jobFinancialsRes]) {
+      for (const result of [employeesRes,attendanceRes,leaveRes,periodRes,incentivesRes,jobsRes,reportsRes,invoicesRes,balancesRes,todayAttendanceRes,overdueInvoicesRes,portfolioInvoicesRes,jobFinancialsRes,pendingLeaveCountRes]) {
         if (result.error) throw result.error;
       }
       const employees = employeesRes.data ?? [];
@@ -1811,7 +1812,7 @@ Deno.serve(async (req: Request) => {
       return json({success:true,month,range:{from,to},
         employees:{active:employees.filter(x=>x.is_active).length,inactive:employees.filter(x=>!x.is_active).length,total:employees.length},
         attendance:{records:attendance.length,today_records:(todayAttendanceRes.data??[]).length,today_summary:(todayAttendanceRes.data??[]).reduce((acc:any,row:any)=>{acc[row.attendance_status]=(acc[row.attendance_status]||0)+1;return acc;},{}),summary:attendanceSummary,approved_overtime_hours:sum(attendance,"approved_overtime_minutes")/60},
-        leave:{requests:leaveRequests.length,pending:leaveRequests.filter(x=>x.status==="Pending").length,approved:leaveRequests.filter(x=>x.status==="Approved").length,days:sum(leaveRequests.filter(x=>x.status==="Approved"),"total_days"),items:leaveRequests},
+        leave:{requests:leaveRequests.length,pending:leaveRequests.filter(x=>x.status==="Pending").length,pending_all:pendingLeaveCountRes.count??0,approved:leaveRequests.filter(x=>x.status==="Approved").length,days:sum(leaveRequests.filter(x=>x.status==="Approved"),"total_days"),items:leaveRequests},
         leave_balances:balancesRes.data??[],
         payroll:{period:payrollPeriod,employees:payroll.length,gross:sum(payroll,"gross_amount"),net:sum(payroll,"net_amount"),paid:sum(payroll,"paid_amount"),outstanding:sum(payroll,"outstanding_amount"),entries:payroll},
         incentives:{entries:(incentivesRes.data??[]).length,approved_amount:sum((incentivesRes.data??[]).filter(x=>x.approval_status==="Approved"),"incentive_amount"),films:sum(incentivesRes.data??[],"film_quantity"),eligible_films:sum(incentivesRes.data??[],"eligible_film_quantity")},
