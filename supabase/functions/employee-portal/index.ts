@@ -11,13 +11,14 @@ const text = (v: unknown, label: string, max = 160) => {
   if (typeof v !== "string" || !v.trim() || v.trim().length > max) throw new Error(label + " is required.");
   return v.trim();
 };
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ success: false, error: "Method not allowed." }, 405);
   try {
     const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!token) return json({ success: false, error: "Authentication required." }, 401);
-    const url = Deno.env.get("SUPABASE_URL")!;
+    const url = Deno.env.get("SUPABASE_URL");
     const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
     const serviceKey = keys.default || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const ownerId = Deno.env.get("ERP_OWNER_USER_ID");
@@ -33,7 +34,28 @@ Deno.serve(async (req: Request) => {
       const employeeCode = text(body.employee_code, "Employee ID", 30);
       const password = text(body.password, "Temporary password", 128);
       if (password.length < 8) throw new Error("Password must be at least 8 characters.");
-      if (auth.user.id === ownerId && action === "owner_actuals_list") {
+      const { data: emp, error: empErr } = await admin.from("employees")
+        .select("id,employee_code,full_name,mobile,is_active,auth_user_id").eq("employee_code", employeeCode).maybeSingle();
+      if (empErr) throw empErr;
+      if (!emp || !emp.is_active) throw new Error("Active employee not found.");
+      const digits = String(emp.mobile || "").replace(/\D/g, "");
+      const phone = digits.length === 10 ? "+91" + digits : (digits.startsWith("91") && digits.length === 12 ? "+" + digits : "");
+      if (!phone) throw new Error("Employee Master मध्ये 10 digit mobile number आवश्यक आहे.");
+      if (emp.auth_user_id) throw new Error("या कर्मचाऱ्याचा Login आधीच तयार आहे.");
+      const { data: created, error: createErr } = await admin.auth.admin.createUser({
+        phone, password, phone_confirm: true,
+        app_metadata: { role: "employee", employee_code: emp.employee_code },
+      });
+      if (createErr) throw createErr;
+      const { error: linkErr } = await admin.from("employees").update({ auth_user_id: created.user.id }).eq("id", emp.id);
+      if (linkErr) {
+        await admin.auth.admin.deleteUser(created.user.id);
+        throw linkErr;
+      }
+      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name, mobile: phone } });
+    }
+
+    if (auth.user.id === ownerId && action === "owner_actuals_list") {
       const { data, error } = await admin.from("rt_job_actuals")
         .select("id,job_id,employee_id,actual_date,actual_quantity,remarks,status,approved_at,employees(employee_code,full_name),rt_jobs(job_number,project_name,customers(customer_name))")
         .order("actual_date", { ascending: false }).limit(500);
@@ -53,27 +75,6 @@ Deno.serve(async (req: Request) => {
         .select("id,actual_date,actual_quantity,remarks,status,approved_at").single();
       if (error) throw error;
       return json({ success: true, actual: data });
-    }
-
-    const { data: emp, error: empErr } = await admin.from("employees")
-        .select("id,employee_code,full_name,mobile,is_active,auth_user_id").eq("employee_code", employeeCode).maybeSingle();
-      if (empErr) throw empErr;
-      if (!emp || !emp.is_active) throw new Error("Active employee not found.");
-      const digits = String(emp.mobile || "").replace(/\D/g, "");
-      const phone = digits.length === 10 ? "+91" + digits : (digits.startsWith("91") && digits.length === 12 ? "+" + digits : "");
-      if (!phone) throw new Error("Employee Master मध्ये 10 digit mobile number आवश्यक आहे.");
-      if (emp.auth_user_id) throw new Error("या कर्मचाऱ्याचा Login आधीच तयार आहे. Password reset workflow वापरा.");
-      const { data: created, error: createErr } = await admin.auth.admin.createUser({
-        phone, password, phone_confirm: true,
-        user_metadata: { role: "employee", employee_code: emp.employee_code },
-      });
-      if (createErr) throw createErr;
-      const { error: linkErr } = await admin.from("employees").update({ auth_user_id: created.user.id }).eq("id", emp.id);
-      if (linkErr) {
-        await admin.auth.admin.deleteUser(created.user.id);
-        throw linkErr;
-      }
-      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name, mobile: phone } });
     }
 
     const { data: emp, error: empErr } = await admin.from("employees")
@@ -100,9 +101,6 @@ Deno.serve(async (req: Request) => {
         .select("id").eq("job_id", jobId).eq("employee_id", emp.id).maybeSingle();
       if (assignedErr) throw assignedErr;
       if (!assigned) throw new Error("हा RT Job तुम्हाला assign केलेला नाही.");
-      const { data: job, error: jobErr } = await admin.from("rt_jobs").select("id,status").eq("id", jobId).maybeSingle();
-      if (jobErr) throw jobErr;
-      if (!job) throw new Error("RT Job not found.");
       const { data: prior, error: priorErr } = await admin.from("rt_job_actuals")
         .select("id,status").eq("job_id", jobId).eq("employee_id", emp.id).eq("actual_date", date).maybeSingle();
       if (priorErr) throw priorErr;
@@ -115,7 +113,6 @@ Deno.serve(async (req: Request) => {
       if (saveErr) throw saveErr;
       return json({ success: true, actual: saved });
     }
-
     return json({ success: false, error: "Unsupported employee action." }, 400);
   } catch (e) {
     console.error("employee-portal error:", e);
