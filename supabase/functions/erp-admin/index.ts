@@ -499,7 +499,7 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, incentives: data ?? [] });
     }
 
-    if (action === "incentive_create") {
+    if (action === "incentive_create" || action === "incentive_preview") {
       const incentiveDate = validDate(body.incentive_date, "Incentive Date", true)!;
       const teamSize = Number(body.team_size);
       if (![1, 2].includes(teamSize)) throw new Error("Team size must be 1 or 2.");
@@ -621,6 +621,15 @@ Deno.serve(async (req: Request) => {
           slab_bonus_amount: slabBonusAmount, special_bonus_amount: specialBonusAmount,
           calculation_details: details, source_key: sourceKey,
         });
+      }
+      if (action === "incentive_preview") {
+        return json({ success: true, preview: true, team_total: totalTeamAmount,
+          calculations: records.map((record: any) => ({
+            employee_id: record.employee_id, eligible_films: record.eligible_film_quantity,
+            incentive_amount: record.incentive_amount, target_bonus: record.target_bonus_amount,
+            slab_bonus: record.slab_bonus_amount, special_bonus: record.special_bonus_amount,
+            calculation_details: record.calculation_details,
+          })) });
       }
       const { data, error } = await admin.from("incentive_entries")
         .insert(records).select("*,employees(employee_code,full_name)");
