@@ -312,6 +312,15 @@ function AccountsWorkspace({client}){
  </div>;
 }
 
+function EmployeeActualsAdmin({client}){
+ const [rows,setRows]=useState([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(""),[notice,setNotice]=useState(""),[edits,setEdits]=useState({});
+ async function load(){setLoading(true);try{const {data,error}=await client.functions.invoke("employee-portal",{body:{action:"owner_actuals_list"}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Could not load actual quantities");setRows(data.actuals||[]);}catch(e){setNotice(e.message);}finally{setLoading(false);}}
+ useEffect(()=>{load();},[client]);
+ async function update(row,approve=false){setBusy(row.id);setNotice("");try{const {data,error}=await client.functions.invoke("employee-portal",{body:{action:approve?"owner_actual_approve":"owner_actual_edit",id:row.id,actual_quantity:Number(edits[row.id]?.quantity??row.actual_quantity),remarks:edits[row.id]?.remarks??row.remarks??""}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Update failed");setNotice(approve?"Actual Quantity approved.":"Actual Quantity updated.");await load();}catch(e){setNotice(e.message);}finally{setBusy("");}}
+ const field={padding:"8px",border:"1px solid var(--border,#ddd)",borderRadius:8,width:"100%",font:"inherit"};
+ return <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Employee Actual Quantity — Owner Review</h3><p className="muted">Pending entries need Owner approval. Only Owner can edit approved entries.</p></div><button className="secondary" onClick={load}>Refresh</button></div>{notice&&<p role="status">{notice}</p>}{loading?<p>Loading...</p>:rows.length===0?<p className="muted">Actual quantity submissions नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:780}}><thead><tr>{["Date","Employee","RT Job / Company","Actual Qty","Remarks","Status","Action"].map(x=><th key={x} style={{textAlign:"left",padding:8,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{rows.map(x=>{const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;const job=Array.isArray(x.rt_jobs)?x.rt_jobs[0]:x.rt_jobs;return <tr key={x.id}><td>{x.actual_date}</td><td>{emp?.employee_code} — {emp?.full_name}</td><td>{job?.job_number} — {job?.customers?.customer_name||job?.project_name}</td><td><input style={{...field,maxWidth:100}} type="number" min="0" step="1" value={edits[x.id]?.quantity??x.actual_quantity} onChange={e=>setEdits(p=>({...p,[x.id]:{...p[x.id],quantity:e.target.value}}))}/></td><td><input style={field} value={edits[x.id]?.remarks??x.remarks??""} onChange={e=>setEdits(p=>({...p,[x.id]:{...p[x.id],remarks:e.target.value}}))}/></td><td>{x.status}</td><td style={{whiteSpace:"nowrap"}}><button className="secondary" disabled={!!busy} onClick={()=>update(x,false)}>Edit</button> {x.status==="Pending"&&<button disabled={!!busy} onClick={()=>update(x,true)}>Approve</button>}</td></tr>})}</tbody></table></div>}</section>;
+}
+
 function RTJobWorkspace({client}){
  const [employees,setEmployees]=useState([]),[loading,setLoading]=useState(true),[notice,setNotice]=useState("");
  const [jobNo,setJobNo]=useState(""),[customer,setCustomer]=useState(""),[po,setPo]=useState(""),[poDate,setPoDate]=useState(""),[site,setSite]=useState(""),[address,setAddress]=useState(""),[drawing,setDrawing]=useState(""),[standard,setStandard]=useState(""),[priority,setPriority]=useState("Normal"),[planned,setPlanned]=useState(new Date().toISOString().slice(0,10)),[shift,setShift]=useState("Day"),[team,setTeam]=useState([]),[supervisor,setSupervisor]=useState(""),[vehicle,setVehicle]=useState(""),[status,setStatus]=useState("Open"),[seam,setSeam]=useState(""),[lSeam,setLSeam]=useState(""),[cSeam,setCSeam]=useState(""),[remarks,setRemarks]=useState("");
@@ -361,6 +370,7 @@ function RTJobWorkspace({client}){
   }
 
  return <div style={{display:"grid",gap:16}}>
+  <EmployeeActualsAdmin client={client}/>
   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h2 style={{margin:"0 0 5px"}}>RT Job Management</h2><p className="muted" style={{margin:0}}>Daily RT job entry, planning, team allocation and film tracking.</p></div><span className="pill">Database Connected</span></div>
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginTop:16}}>
     <label>Job Number (Auto-generated; editable)<input style={field} value={jobNo} onChange={e=>setJobNo(e.target.value)} placeholder="Auto number loading..."/></label>
