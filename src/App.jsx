@@ -709,7 +709,7 @@ function ManagementDashboard({client,mode="dashboard"}){
     <article className="panel"><h3>Attendance Snapshot</h3><p className="muted">{data.range.from} to {data.range.to}</p>{Object.entries(data.attendance.summary||{}).length?Object.entries(data.attendance.summary).map(([k,v])=><div className="module" key={k}><b>{k}</b><em>{v}</em></div>):<p className="muted">No attendance records for this month.</p>}</article>
     <article className="panel"><h3>Leave Snapshot</h3><div className="module"><b>Pending Requests</b><em>{data.leave.pending}</em></div><div className="module"><b>Approved Requests</b><em>{data.leave.approved}</em></div><div className="module"><b>Approved Leave Days</b><em>{Number(data.leave.days).toFixed(1)}</em></div></article>
    </section>
-   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:"0 0 4px"}}>Operations Snapshot</h3><p className="muted" style={{margin:0}}>RT reports: {data.operations.rt_reports} · Accepted: {data.operations.accepted_reports}</p></div><button onClick={()=>{}}>Open Management Reports from the left menu</button></div></section>
+   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:"0 0 4px"}}>Operations Snapshot</h3><p className="muted" style={{margin:0}}>RT reports: {data.operations.rt_reports} · Accepted: {data.operations.accepted_reports}</p></div><span className="muted">Detailed registers and exports: Management Reports module</span></div></section>
   </>}
  </div>;
  return <div style={{display:"grid",gap:16}}>
