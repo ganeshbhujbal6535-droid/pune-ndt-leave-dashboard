@@ -583,8 +583,10 @@ Deno.serve(async (req: Request) => {
             while (cursor <= endFilm) {
               const slab = slabs.find((item: any) => cursor >= Number(item.from_film) &&
                 (item.to_film == null || cursor <= Number(item.to_film)));
-              const slabEnd = slab?.to_film == null ? endFilm :
-                slab ? Math.min(endFilm, Number(slab.to_film)) : endFilm;
+              const nextSlab = slabs.find((item: any) => Number(item.from_film) > cursor);
+              const slabEnd = slab
+                ? (slab.to_film == null ? endFilm : Math.min(endFilm, Number(slab.to_film)))
+                : nextSlab ? Math.min(endFilm, Number(nextSlab.from_film) - 1) : endFilm;
               const segmentEnd = Math.max(cursor, slabEnd);
               const segmentCount = Math.max(0, segmentEnd - cursor + 1);
               const segmentEligibleStart = Math.max(cursor, targetFilms + 1);
