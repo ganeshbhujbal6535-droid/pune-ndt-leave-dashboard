@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - erp-v2-foundation
   workflow_dispatch:
 
 permissions:
