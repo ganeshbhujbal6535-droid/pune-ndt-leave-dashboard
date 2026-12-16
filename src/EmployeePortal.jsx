@@ -5,7 +5,8 @@ export default function EmployeePortal({ client, onSignOut }) {
   const [employee, setEmployee] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState("attendance");
+  const [tab, setTab] = useState("dashboard");
+  const [summary, setSummary] = useState(null);
   const [exposures, setExposures] = useState("");
   const [notice, setNotice] = useState("");
   const [requests, setRequests] = useState([]);
@@ -19,6 +20,8 @@ export default function EmployeePortal({ client, onSignOut }) {
     if (!data?.success) throw new Error(data?.error || "Request failed");
     return data;
   }, [client]);
+
+  const loadSummary = useCallback(async () => { const data = await call("dashboard_summary"); setSummary(data.summary); }, [call]);
 
   const loadPrograms = useCallback(async () => {
     const data = await call("work_program_list");
@@ -42,9 +45,10 @@ export default function EmployeePortal({ client, onSignOut }) {
   }, [call]);
 
   useEffect(() => {
+    if (tab === "dashboard" && employee) loadSummary().catch(e => setNotice(e.message));
     if (tab === "leave" && employee) loadLeaves().catch(e => setNotice(e.message));
     if (tab === "work" && employee) loadPrograms().catch(e => setNotice(e.message));
-  }, [tab, employee, loadLeaves, loadPrograms]);
+  }, [tab, employee, loadSummary, loadLeaves, loadPrograms]);
 
   const totalDays = useMemo(() => {
     if (!leave.start_date || !leave.end_date || leave.end_date < leave.start_date) return 0;
@@ -113,6 +117,7 @@ export default function EmployeePortal({ client, onSignOut }) {
     </header>
 
     <nav style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, margin: "12px 0" }}>
+      <button className={tab === "dashboard" ? "" : "secondary"} onClick={() => setTab("dashboard")}>Dashboard</button>
       <button className={tab === "attendance" ? "" : "secondary"} onClick={() => setTab("attendance")}>Attendance</button>
       <button className={tab === "leave" ? "" : "secondary"} onClick={() => setTab("leave")}><CalendarDays size={16}/> Leave</button>
       <button className={tab === "work" ? "" : "secondary"} onClick={() => setTab("work")}>My RT Work</button>
@@ -122,6 +127,29 @@ export default function EmployeePortal({ client, onSignOut }) {
 
     {loading ? <section className="panel">Loading...</section> : !employee ?
       <section className="panel"><h3>Login not linked</h3><p>हा मोबाईल नंबर Active Employee Master मध्ये एकाच कर्मचाऱ्याशी जोडलेला असावा. Owner शी संपर्क करा.</p></section> :
+      tab === "dashboard" ?
+        <section style={{ display: "grid", gap: 12 }}>
+          <section className="panel">
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
+              <div><p className="eyebrow">EMPLOYEE SELF SERVICE</p><h2 style={{margin:"4px 0"}}>Welcome, {employee.full_name}</h2><small className="muted">{employee.employee_code} · {summary?.financial_year || "Leave & Work Overview"}</small></div>
+              <button className="secondary" onClick={() => loadSummary().catch(e => setNotice(e.message))}><RefreshCw size={15}/> Refresh</button>
+            </div>
+          </section>
+          <section className="panel">
+            <h3 style={{marginTop:0}}>My Overview</h3>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10}}>
+              {[["Today's Attendance",summary?.today_attendance || "Not Marked"],["RT Work Assigned",summary?.assigned_programs ?? "—"],["Pending Leave",summary?.pending_leaves ?? "—"],["Open IN",summary?.open_in ? "IN Active" : "No Open IN"]].map(([label,value])=><div key={label} style={{padding:12,border:"1px solid var(--border,#ddd)",borderRadius:10}}><small className="muted">{label}</small><h3 style={{margin:"6px 0 0"}}>{value}</h3></div>)}
+            </div>
+          </section>
+          <section className="panel">
+            <h3 style={{marginTop:0}}>My Leave Balance</h3>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8}}>
+              {(summary?.leave_balances || []).map(x=><div key={x.leave_type} style={{padding:10,border:"1px solid var(--border,#ddd)",borderRadius:10}}><b>{x.leave_type}</b><h3 style={{margin:"5px 0"}}>{x.balance}</h3><small className="muted">Available days</small></div>)}
+            </div>
+            {!(summary?.leave_balances || []).length && <p className="muted">Leave balance माहिती उपलब्ध नाही.</p>}
+          </section>
+          <section className="panel"><h3 style={{marginTop:0}}>Quick Actions</h3><div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}><button onClick={()=>setTab("attendance")}>Mark Attendance</button><button className="secondary" onClick={()=>setTab("leave")}>Apply Leave</button><button className="secondary" onClick={()=>setTab("work")}>View My RT Work</button></div></section>
+        </section> :
       tab === "attendance" ?
         <section className="panel" style={{ display: "grid", gap: 14 }}>
           <h2 style={{ margin: 0 }}>Daily Attendance</h2>
