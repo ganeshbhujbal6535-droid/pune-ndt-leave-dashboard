@@ -479,6 +479,15 @@ Deno.serve(async (req: Request) => {
           throw new Error("Incentive slabs cannot overlap.");
         }
       }
+      let overlapQuery = admin.from("incentive_rules").select("id")
+        .eq("employee_id", employee.id).eq("is_active", true)
+        .lte("effective_from", effectiveTo ?? "9999-12-31")
+        .or("effective_to.is.null,effective_to.gte." + effectiveFrom);
+      if (id) overlapQuery = overlapQuery.neq("id", id);
+      const { data: overlappingRules, error: overlapError } = await overlapQuery.limit(1);
+      if (overlapError) throw overlapError;
+      if (overlappingRules?.length) throw new Error("या Employee साठी Effective Dates overlap होतात. आधीचा Rule बंद करा किंवा वेगळी तारीख निवडा.");
+
       const record = {
         rule_name: ruleName, employee_id: employee.id, team_size: teamSize,
         free_film_threshold: targetFilms, rate_per_film_per_person: rate,
