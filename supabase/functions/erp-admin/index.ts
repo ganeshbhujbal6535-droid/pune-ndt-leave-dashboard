@@ -1906,6 +1906,123 @@ Deno.serve(async (req: Request) => {
       return json({success:true,entry:data},201);
     }
 
+
+    if (action === "work_program_list") {
+      const [programsRes, stockItemsRes, receiptsRes] = await Promise.all([
+        admin.from("work_programs").select("*,work_program_film_lines(*,customers(customer_name)),work_program_operators(*,employees(employee_code,full_name))").order("program_date",{ascending:false}).order("created_at",{ascending:false}).limit(500),
+        admin.from("film_stock_items").select("*").eq("is_active",true),
+        admin.from("film_stock_movements").select("*").eq("movement_type","Receipt").order("movement_date",{ascending:false}).limit(1000)
+      ]);
+      for (const r of [programsRes,stockItemsRes,receiptsRes]) if(r.error) throw r.error;
+      const stockItems=stockItemsRes.data??[];
+      const stock=await Promise.all(stockItems.map(async (item:any)=>{
+        const {data,error}=await admin.from("film_stock_movements").select("movement_type,quantity_area_sq_in,quantity_sheets").eq("film_stock_item_id",item.id);
+        if(error) throw error;
+        const area=Number(item.opening_area_sq_in||Number(item.opening_sheets||0)*180)+(data??[]).reduce((sum:number,m:any)=>sum+(["Receipt","Return","Adjustment In"].includes(m.movement_type)?1:-1)*Number(m.quantity_area_sq_in||Number(m.quantity_sheets||0)*180),0);
+        return {...item,available_area_sq_in:Math.max(0,area),available_raw_sheets:Math.max(0,area/180)};
+      }));
+      return json({success:true,programs:programsRes.data??[],film_stock:stock,stock_receipts:receiptsRes.data??[]});
+    }
+
+    if (action === "work_program_save") {
+      const programDate=validDate(body.program_date,"Program Date",true)!;
+      const activity=requiredText(body.activity,"Activity",120);
+      const sourceCi=Number(body.source_activity_ci);
+      if(!Number.isFinite(sourceCi)||sourceCi<=0) throw new Error("Source Activity must be greater than zero.");
+      const equipment=requiredText(body.equipment_serial_number,"Equipment Sr. No.",100);
+      const mode=requiredText(body.operator_mode,"Operator Mode",20);
+      if(!["Single","Team"].includes(mode)) throw new Error("Operator Mode must be Single or Team.");
+      const operators=Array.isArray(body.operators)?[...new Set(body.operators.map((x:any)=>requiredText(x,"Operator Employee ID",30)))]:[];
+      if(!operators.length||(mode==="Single"&&operators.length!==1)||(mode==="Team"&&operators.length<2)) throw new Error("Assign employee(s) according to Operator Mode.");
+      const rawLines=Array.isArray(body.lines)?body.lines:[];
+      if(!rawLines.length||rawLines.length>100) throw new Error("Add between 1 and 100 company film lines.");
+      const lines=rawLines.map((x:any)=>{
+        const customerName=requiredText(x.customer_name,"Company",160),filmSize=requiredText(x.film_size,"Film Size",40);
+        const plant=Number(x.plant_quantity),planned=Number(x.planned_quantity),exposed=Number(x.exposed_quantity??0);
+        if(!Number.isSafeInteger(plant)||plant<1||!Number.isSafeInteger(planned)||planned<1||!Number.isSafeInteger(exposed)||exposed<0||exposed>planned) throw new Error("Plant, Planned and Actual Exposed quantities must be whole numbers; actual cannot exceed planned.");
+        return {customerName,filmSize,plant,planned,exposed};
+      });
+      const [customersRes,employeesRes,numberRes]=await Promise.all([
+        admin.from("customers").select("id,customer_name").in("customer_name",lines.map(x=>x.customerName)),
+        admin.from("employees").select("id,employee_code,full_name").eq("is_active",true).in("employee_code",operators),
+        admin.from("work_programs").select("program_number").order("created_at",{ascending:false}).limit(1)
+      ]);
+      for(const r of [customersRes,employeesRes,numberRes]) if(r.error) throw r.error;
+      const customerMap=new Map((customersRes.data??[]).map((x:any)=>[x.customer_name,x.id]));
+      for(const line of lines) if(!customerMap.has(line.customerName)) throw new Error("Company not found in Customer Master: "+line.customerName);
+      const employeeMap=new Map((employeesRes.data??[]).map((x:any)=>[x.employee_code,x]));
+      if(employeeMap.size!==operators.length) throw new Error("One or more assigned employees are inactive or missing.");
+      const latest=numberRes.data?.[0]?.program_number||"";
+      const seqMatch=latest.match(/(\d+)$/);
+      const next=String((seqMatch?Number(seqMatch[1]):0)+1).padStart(4,"0");
+      const programNumber="PNS/WP/"+programDate.slice(0,4)+"/"+next;
+      const {data:program,error:programError}=await admin.from("work_programs").insert({program_number:programNumber,program_date:programDate,activity,source_activity_ci:sourceCi,equipment_serial_number:equipment,operator_mode:mode,status:"Assigned",remarks:optionalText(body.remarks,1000),created_by:authData.user.id}).select("*").single();
+      if(programError) throw programError;
+      const lineRows=lines.map((x:any)=>({work_program_id:program.id,customer_id:customerMap.get(x.customerName),film_size:x.filmSize,plant_quantity:x.plant,planned_quantity:x.planned,exposed_quantity:x.exposed}));
+      const lineWrite=await admin.from("work_program_film_lines").insert(lineRows).select("*");
+      if(lineWrite.error){await admin.from("work_programs").delete().eq("id",program.id);throw lineWrite.error;}
+      const operatorRows=operators.map((code:string)=>({work_program_id:program.id,employee_id:employeeMap.get(code).id}));
+      const operatorWrite=await admin.from("work_program_operators").insert(operatorRows);
+      if(operatorWrite.error){await admin.from("work_program_film_lines").delete().eq("work_program_id",program.id);await admin.from("work_programs").delete().eq("id",program.id);throw operatorWrite.error;}
+      return json({success:true,program:{...program,work_program_film_lines:lineWrite.data}},201);
+    }
+
+    if (action === "work_program_exposure_update") {
+      const programId=requiredText(body.program_id,"Work Program ID",60);
+      const lines=Array.isArray(body.lines)?body.lines:[];
+      if(!lines.length) throw new Error("At least one film line is required.");
+      const {data:program,error:programError}=await admin.from("work_programs").select("id,status").eq("id",programId).maybeSingle();
+      if(programError) throw programError;if(!program) throw new Error("Work Program not found.");
+      for(const line of lines){
+        const id=requiredText(line.id,"Film Line ID",60),qty=Number(line.exposed_quantity);
+        if(!Number.isSafeInteger(qty)||qty<0) throw new Error("Actual exposed quantity must be a non-negative whole number.");
+        const {data:existing,error}=await admin.from("work_program_film_lines").select("id,planned_quantity").eq("id",id).eq("work_program_id",programId).maybeSingle();
+        if(error) throw error;if(!existing) throw new Error("Film line does not belong to this Work Program.");
+        if(qty>Number(existing.planned_quantity)) throw new Error("Actual Exposed Qty cannot exceed Planned Film Qty.");
+        const {error:updateError}=await admin.from("work_program_film_lines").update({exposed_quantity:qty,updated_at:new Date().toISOString()}).eq("id",id);
+        if(updateError) throw updateError;
+      }
+      return json({success:true,updated_lines:lines.length});
+    }
+
+    if (action === "work_program_complete") {
+      const programId=requiredText(body.program_id,"Work Program ID",60);
+      const {data,error}=await admin.from("work_programs").update({status:"Completed",completed_by:authData.user.id,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",programId).select("*").single();
+      if(error) throw error;
+      return json({success:true,program:data});
+    }
+
+    if (action === "work_actual_review_list") {
+      const {data,error}=await admin.from("work_program_actual_submissions").select("*,work_programs(program_number,program_date),work_program_film_lines(film_size,planned_quantity,customers(customer_name)),employees:submitted_by_employee_id(employee_code,full_name)").order("created_at",{ascending:false}).limit(1000);
+      if(error) throw error;
+      return json({success:true,submissions:data??[]});
+    }
+
+    if (action === "work_actual_review") {
+      const submissionId=requiredText(body.submission_id,"Submission ID",60);
+      const decision=requiredText(body.decision,"Decision",20);
+      if(!["Approve","Edit"].includes(decision)) throw new Error("Decision must be Approve or Edit.");
+      const qty=Number(body.actual_quantity);
+      if(!Number.isSafeInteger(qty)||qty<0) throw new Error("Actual Quantity must be a non-negative whole number.");
+      const {data:submission,error:readError}=await admin.from("work_program_actual_submissions").select("id,actual_quantity,status,film_line_id,work_program_id,submitted_by_employee_id").eq("id",submissionId).maybeSingle();
+      if(readError) throw readError;if(!submission) throw new Error("Actual Quantity submission not found.");
+      const {data:line,error:lineError}=await admin.from("work_program_film_lines").select("id,planned_quantity").eq("id",submission.film_line_id).maybeSingle();
+      if(lineError) throw lineError;if(!line) throw new Error("Related film line not found.");
+      if(qty>Number(line.planned_quantity)) throw new Error("Actual Quantity cannot exceed planned film quantity.");
+      const now=new Date().toISOString();
+      const remarks=optionalText(body.owner_remarks,1000);
+      const status=decision==="Approve"?"Approved":submission.status;
+      const {data,error:updateError}=await admin.from("work_program_actual_submissions").update({actual_quantity:qty,status,approved_by:decision==="Approve"?authData.user.id:submission.status==="Approved"?authData.user.id:null,approved_at:decision==="Approve"?now:submission.status==="Approved"?now:null,owner_remarks:remarks,updated_at:now}).eq("id",submissionId).select("*").single();
+      if(updateError) throw updateError;
+      const {error:auditError}=await admin.from("work_program_actual_audit").insert({submission_id:submissionId,old_quantity:submission.actual_quantity,new_quantity:qty,changed_by_user_id:authData.user.id,change_source:decision==="Approve"?"Owner Approval":"Owner Edit",note:remarks});
+      if(auditError) throw auditError;
+      if(decision==="Approve"){
+        const {error:lineUpdateError}=await admin.from("work_program_film_lines").update({exposed_quantity:qty,updated_at:now}).eq("id",line.id);
+        if(lineUpdateError) throw lineUpdateError;
+      }
+      return json({success:true,submission:update});
+    }
+
     return json({ success: false, error: "Unsupported action." }, 400);
   } catch (error) {
     console.error("ERP admin request failed:", error);
