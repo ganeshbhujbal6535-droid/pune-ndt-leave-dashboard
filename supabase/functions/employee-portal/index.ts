@@ -82,6 +82,20 @@ Deno.serve(async (req: Request) => {
     if (empErr) throw empErr;
     if (!emp || !emp.is_active) return json({ success: false, error: "Employee account is inactive or not linked." }, 403);
 
+
+    if (action === "employee_drt_my_plans") {
+      const {data,error}=await admin.from("drt_developing_plans").select("*,drt_developing_lines(*,work_programs(program_number),work_program_film_lines(film_size,customers(customer_name)))").eq("operator_employee_id",emp.id).order("plan_date",{ascending:false}).limit(100);
+      if(error)throw error;return json({success:true,plans:data||[]});
+    }
+    if (action === "employee_drt_submit") {
+      const planId=text(body.plan_id,"DRT Plan",60),rows=Array.isArray(body.lines)?body.lines:[];
+      if(!rows.length)throw new Error("Enter developed film quantities.");
+      const {data:plan,error:planErr}=await admin.from("drt_developing_plans").select("id,status").eq("id",planId).eq("operator_employee_id",emp.id).maybeSingle();
+      if(planErr)throw planErr;if(!plan)throw new Error("This developing plan is not assigned to you.");
+      if(plan.status==="Approved")throw new Error("Owner-approved plan cannot be edited.");
+      for(const row of rows){const qty=Number(row.developed_quantity);if(!Number.isSafeInteger(qty)||qty<0||qty>1000000)throw new Error("Developed quantity must be a non-negative whole number.");const {data:line,error}=await admin.from("drt_developing_lines").select("id,planned_quantity").eq("id",text(row.id,"DRT line",60)).eq("plan_id",planId).maybeSingle();if(error)throw error;if(!line)throw new Error("DRT line not found.");if(qty>Number(line.planned_quantity))throw new Error("Developed qty exceeds assigned planned qty.");const {error:updateError}=await admin.from("drt_developing_lines").update({developed_quantity:qty,submitted_at:new Date().toISOString()}).eq("id",line.id);if(updateError)throw updateError;}
+      const {data,error}=await admin.from("drt_developing_plans").update({status:"Submitted",updated_at:new Date().toISOString()}).eq("id",planId).eq("operator_employee_id",emp.id).select("*").single();if(error)throw error;return json({success:true,plan:data});
+    }
     if (action === "employee_my_program") {
       const { data, error } = await admin.from("rt_jobs")
         .select("id,job_number,project_name,planned_date,shift_name,status,priority,drawing_number,applicable_code,seam_or_joint_details,customers(customer_name),customer_sites(site_name,address),rt_job_team!inner(employee_id),rt_film_entries(*)")
