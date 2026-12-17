@@ -429,8 +429,8 @@ Deno.serve(async (req: Request) => {
 
     if (action === "incentive_global_rates_save") {
       const effectiveFrom = validDate(requiredText(body.effective_from, "Effective From", 10), "Effective From", true)!;
-      const rates = [{team_size:1,rate:Number(body.single_operator_rate),threshold:0,name:"Owner Rate — Single RT Operator"},{team_size:2,rate:Number(body.team_operator_rate),threshold:60,name:"Owner Rate — RT Team"},{team_size:3,rate:Number(body.drt_rate),threshold:0,name:"Owner Rate — DRT"}];
-      for (const item of rates) if (!Number.isFinite(item.rate) || item.rate < 0 || item.rate > 1000000) throw new Error("Invalid incentive rate.");
+      const rates = [{team_size:1,rate:Number(body.single_operator_rate),threshold:Number(body.single_target??0),name:"Owner Rate — Single RT Operator"},{team_size:2,rate:Number(body.team_operator_rate),threshold:Number(body.team_target??60),name:"Owner Rate — RT Team"},{team_size:3,rate:Number(body.drt_rate),threshold:Number(body.drt_target??0),name:"Owner Rate — DRT"}];
+      for (const item of rates) if (!Number.isFinite(item.rate) || item.rate < 0 || item.rate > 1000000 || !Number.isSafeInteger(item.threshold) || item.threshold < 0 || item.threshold > 1000000) throw new Error("Invalid incentive rate or target film.");
       const saved:any[]=[];
       for (const item of rates) {
         const {data:existing,error:findError}=await admin.from("incentive_rules").select("id").is("employee_id",null).eq("team_size",item.team_size).eq("is_active",true).lte("effective_from",effectiveFrom).or("effective_to.is.null,effective_to.gte."+effectiveFrom).order("effective_from",{ascending:false}).limit(1).maybeSingle();
