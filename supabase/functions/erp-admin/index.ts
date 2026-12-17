@@ -1956,7 +1956,7 @@ Deno.serve(async (req: Request) => {
       const mode=requiredText(body.operator_mode,"Operator Mode",20);
       if(!["Single","Team"].includes(mode)) throw new Error("Operator Mode must be Single or Team.");
       const operators=Array.isArray(body.operators)?[...new Set(body.operators.map((x:any)=>requiredText(x,"Operator Employee ID",30)))]:[];
-      if(!operators.length||(mode==="Single"&&operators.length!==1)||(mode==="Team"&&operators.length<2)) throw new Error("Assign employee(s) according to Operator Mode.");
+      if(!operators.length||(mode==="Single"&&operators.length!==1)||(mode==="Team"&&operators.length<1)) throw new Error("Assign employee(s) according to Operator Mode.");
       const rawLines=Array.isArray(body.lines)?body.lines:[];
       if(!rawLines.length||rawLines.length>100) throw new Error("Add between 1 and 100 company film lines.");
       const lines=rawLines.map((x:any)=>{
