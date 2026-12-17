@@ -1993,7 +1993,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "work_actual_review_list") {
-      const {data,error}=await admin.from("work_program_actual_submissions").select("*,work_programs(program_number,program_date),work_program_film_lines(film_size,planned_quantity,customers(customer_name))").order("created_at",{ascending:false}).limit(1000);
+      const {data,error}=await admin.from("work_program_actual_submissions").select("*,work_programs(program_number,program_date),work_program_film_lines(film_size,planned_quantity,customers(customer_name)),employees:employees!work_program_actual_submissions_submitted_by_employee_id_fkey(employee_code,full_name)").order("created_at",{ascending:false}).limit(1000);
       if(error) throw error;
       return json({success:true,submissions:data??[]});
     }
