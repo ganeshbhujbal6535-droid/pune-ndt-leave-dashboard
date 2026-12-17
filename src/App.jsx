@@ -2,6 +2,9 @@ import React, { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Activity, BadgeIndianRupee, BriefcaseBusiness, CalendarDays, ClipboardCheck, ClipboardList, Factory, FileText, Gauge, LayoutDashboard, LogOut, Menu, Package, Search, Settings, ShieldCheck, Users, Wallet, X } from "lucide-react";
 
+// Shared currency formatter for components outside local formatter scopes.
+const money = (value) => "₹" + Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+
 const items=[
 ["dashboard","Dashboard","Overview",LayoutDashboard,"Active"],
 ["management","Management Reports","Overview",ClipboardList,"Implemented"],
