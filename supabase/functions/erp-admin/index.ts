@@ -547,21 +547,20 @@ Deno.serve(async (req: Request) => {
           new Set(employeeCodes).size !== teamSize) {
         throw new Error("Select one or two different employees according to team size.");
       }
-      const job = requiredText(body.job_reference, "RT Job / Program Reference", 120);
+      
       const customer = optionalText(body.customer_site, 160);
       const { data: staff, error: staffError } = await admin.from("employees")
         .select("id,employee_code,full_name").in("employee_code", employeeCodes).eq("is_active", true);
       if (staffError) throw staffError;
       if ((staff ?? []).length !== teamSize) throw new Error("One or more selected employees are not active.");
-      const normalizedJob = job.trim().toLowerCase().replace(/\s+/g, " ");
       const records: any[] = [];
       let totalTeamAmount = 0;
       for (const person of staff ?? []) {
-        const sourceKey = person.id + "|" + incentiveDate + "|" + normalizedJob;
+        const sourceKey = person.id + "|" + incentiveDate + "|team:" + teamSize;
         const { data: existingDuplicate, error: duplicateError } = await admin.from("incentive_entries")
           .select("id").eq("source_key", sourceKey).maybeSingle();
         if (duplicateError) throw duplicateError;
-        if (existingDuplicate) throw new Error("या Employee साठी या Job / Date वर Incentive आधीच नोंदवले आहे.");
+        if (existingDuplicate) throw new Error("या Employee साठी या Date आणि Incentive Type वर नोंद आधीच आहे.");
         const { data: employeeRule, error: ruleError } = await admin.from("incentive_rules")
           .select("*").eq("employee_id", person.id).eq("is_active", true)
           .lte("effective_from", incentiveDate)
@@ -663,8 +662,7 @@ Deno.serve(async (req: Request) => {
         records.push({
           employee_id: person.id, incentive_date: incentiveDate, team_size: teamSize,
           film_quantity: filmQuantity, eligible_film_quantity: eligibleFilms, rate_per_film: rate,
-          incentive_amount: amount, approval_status: "Draft", remarks: [job ? "Job: " + job : null,
-            customer ? "Customer/Site: " + customer : null].filter(Boolean).join(" | ") || null,
+          incentive_amount: amount, approval_status: "Draft", remarks: customer ? "Customer/Site: " + customer : null,
           incentive_rule_id: ruleId, target_films: targetFilms, target_bonus_amount: targetBonusAmount,
           slab_bonus_amount: slabBonusAmount, special_bonus_amount: specialBonusAmount,
           calculation_details: details, source_key: sourceKey,
