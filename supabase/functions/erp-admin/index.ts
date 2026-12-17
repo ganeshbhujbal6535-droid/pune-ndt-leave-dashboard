@@ -721,7 +721,7 @@ Deno.serve(async (req: Request) => {
       if (!period) return json({success:true,period:null,entries:[],payments:[]});
       const { data: entries, error: entriesError } = await admin.from("payroll_entries")
         .select("id,employee_id,net_amount,payment_status,payslip_number,employees(employee_code,full_name)")
-        .eq("payroll_period_id",period.id).order("created_at");
+        .eq("payroll_period_id",period.id).order("payslip_number",{ascending:true});
       if (entriesError) throw entriesError;
       const ids=(entries??[]).map(x=>x.id);
       let payments=[];
@@ -768,7 +768,7 @@ Deno.serve(async (req: Request) => {
         if (!period) return json({ success: true, period: null, entries: [] });
         const { data, error } = await admin.from("payroll_entries")
           .select("*,employees(employee_code,full_name),payroll_periods(period_name,status)")
-          .eq("payroll_period_id", period.id).order("created_at");
+          .eq("payroll_period_id", period.id).order("payslip_number",{ascending:true});
         if (error) throw error;
         const employeeIds = [...new Set((data ?? []).map((entry: any) => entry.employee_id).filter(Boolean))];
         const [yearText, monthText] = month.split("-");
