@@ -759,7 +759,7 @@ function ManagementDashboard({client,mode="dashboard"}){
    ["Leave","Pending Requests",data.leave.pending],["Leave","Approved Days",data.leave.days],
    ["Payroll","Gross",data.payroll.gross],["Payroll","Net",data.payroll.net],["Payroll","Paid",data.payroll.paid],["Payroll","Outstanding",data.payroll.outstanding],
    ["Incentives","Approved Amount",data.incentives.approved_amount],["Incentives","Films",data.incentives.films],
-   ["RT Operations","Jobs",data.operations.jobs],["RT Operations","RT Reports",data.operations.rt_reports],
+   ["RT Operations","Jobs",data.operations.jobs],["RT Operations","Completed Jobs",data.operations.completed_jobs],
    ["Invoices","Total",data.invoices.total],["Invoices","Outstanding",data.invoices.outstanding]];
   const csv=rows.map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");
   const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
@@ -790,7 +790,7 @@ function ManagementDashboard({client,mode="dashboard"}){
     <article className="panel"><h3>Leave Snapshot & Status</h3><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"14px 0"}}><span style={{background:"#e8f6ee",color:"#258253",padding:"7px 10px",borderRadius:20,fontSize:11,fontWeight:700}}>Approved · {data.leave.approved}</span><span style={{background:"#fdeaea",color:"#b42318",padding:"7px 10px",borderRadius:20,fontSize:11,fontWeight:700}}>Rejected · {data.leave.rejected}</span><span style={{background:"#fff4df",color:"#9a6700",padding:"7px 10px",borderRadius:20,fontSize:11,fontWeight:700}}>Pending · {data.leave.pending}</span><span style={{background:"#e8f2fb",color:"#2463a0",padding:"7px 10px",borderRadius:20,fontSize:11,fontWeight:700}}>Active Employees · {data.employees.active}</span></div><div className="module"><b>Approved Leave Days</b><em className="done">{Number(data.leave.days).toFixed(1)}</em></div></article>
     <article className="panel"><h3>Recorded Business Performance</h3><div className="module"><b>Revenue</b><em>{money(data.business_performance.recorded_revenue)}</em></div><div className="module"><b>Costs</b><em>{money(data.business_performance.recorded_costs)}</em></div><div className="module"><b>Profit / Loss</b><em>{money(data.business_performance.profit_loss)}</em></div><p className="muted">Based only on Revenue and Cost entries actually recorded in RT Job Costing.</p></article>
    </section>
-   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:"0 0 4px"}}>Operations Snapshot</h3><p className="muted" style={{margin:0}}>RT reports: {data.operations.rt_reports} · Accepted: {data.operations.accepted_reports}</p></div><span className="muted">Detailed registers and exports: Management Reports module</span></div></section>
+   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:"0 0 4px"}}>Operations Snapshot</h3><p className="muted" style={{margin:0}}>RT jobs registered: {data.operations.jobs} · Completed: {data.operations.completed_jobs}</p></div><span className="muted">Detailed registers and exports: Management Reports module</span></div></section>
   </>}
  </div>;
  return <div style={{display:"grid",gap:16}}>
@@ -816,10 +816,7 @@ function ManagementDashboard({client,mode="dashboard"}){
     {rows(data.payroll.entries,["Employee","Net Pay","Paid","Outstanding","Status"],x=>{const e=Array.isArray(x.employees)?x.employees[0]:x.employees;return [(e?.employee_code||"")+" — "+(e?.full_name||""),money(x.net_amount),money(x.paid_amount),money(x.outstanding_amount),x.payment_status]})}
    </section>
    <section className="panel"><h3>Leave Request Register</h3>{rows(data.leave.items,["Request","Employee","Type","From","To","Days","Status"],x=>{const e=Array.isArray(x.employees)?x.employees[0]:x.employees;return [x.request_number,(e?.employee_code||"")+" — "+(e?.full_name||""),x.leave_type,x.start_date,x.end_date,x.total_days,x.status]})}</section>
-   <section className="columns">
-    <article className="panel"><h3>RT Job Summary</h3><p className="muted">Jobs by planned date in selected month.</p>{rows(data.operations.jobs_list,["Job No.","Project","Planned","Priority","Status"],x=>[x.job_number,x.project_name,x.planned_date,x.priority,x.status])}</article>
-    <article className="panel"><h3>RT Report Summary</h3><p className="muted">{data.operations.accepted_reports} Accepted of {data.operations.rt_reports} reports.</p>{rows(data.operations.reports_list,["Report No.","Date","Result"],x=>[x.report_number,x.report_date,x.overall_result])}</article>
-   </section>
+   <section className="panel"><h3>RT Job Summary</h3><p className="muted">Jobs by planned date in selected month.</p>{rows(data.operations.jobs_list,["Job No.","Project","Planned","Priority","Status"],x=>[x.job_number,x.project_name,x.planned_date,x.priority,x.status])}</section>
    <section className="panel"><h3>Invoice Summary</h3><p className="muted">Document date selected month · Outstanding {money(data.invoices.outstanding)}</p>{rows(data.invoices.items,["Document","Type","Total","Balance","Status"],x=>[x.document_number,x.document_type,money(x.total_amount),money(x.balance_amount),x.status])}</section>
   </>}
  </div>;
