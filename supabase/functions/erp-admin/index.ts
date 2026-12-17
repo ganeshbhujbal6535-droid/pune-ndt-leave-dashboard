@@ -2102,6 +2102,32 @@ Deno.serve(async (req: Request) => {
       const {data,error}=await admin.from("rt_reshoot_register").update({owner_approved:approved,owner_approved_by:approved?authData.user.id:null,owner_approved_at:approved?new Date().toISOString():null,owner_remarks:optionalText(body.owner_remarks,1000),updated_at:new Date().toISOString()}).eq("id",id).select("*").single();
       if(error)throw error;return json({success:true,entry:data});
     }
+    if (action === "monthly_reshoot_report") {
+      const month=requiredText(body.month,"Report month",7);
+      if(!/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Report month must be YYYY-MM.");
+      const from=month+"-01",to=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)).toISOString().slice(0,10);
+      const [programsRes,reshootsRes]=await Promise.all([
+        admin.from("work_programs").select("id,program_date,work_program_film_lines(exposed_quantity),work_program_operators(employee_id,employees:employee_id(employee_code,full_name))").gte("program_date",from).lt("program_date",to),
+        admin.from("rt_reshoot_register").select("reshoot_operator_employee_id,reshoot_quantity,reshoot_date,owner_approved,employees:reshoot_operator_employee_id(employee_code,full_name)").gte("reshoot_date",from).lt("reshoot_date",to).eq("owner_approved",true)
+      ]);
+      if(programsRes.error) throw programsRes.error;if(reshootsRes.error) throw reshootsRes.error;
+      const map=new Map<string,any>();
+      for(const p of programsRes.data??[]){
+        const exposed=(p.work_program_film_lines??[]).reduce((sum:any,line:any)=>sum+Number(line.exposed_quantity||0),0);
+        for(const op of p.work_program_operators??[]){
+          const emp=op.employees;if(!emp)continue;
+          const row=map.get(op.employee_id)||{employee_id:op.employee_id,employee_code:emp.employee_code,employee_name:emp.full_name,exposed_quantity:0,reshoot_quantity:0};
+          row.exposed_quantity+=exposed;map.set(op.employee_id,row);
+        }
+      }
+      for(const r of reshootsRes.data??[]){
+        const emp=r.employees;if(!emp||!r.reshoot_operator_employee_id)continue;
+        const row=map.get(r.reshoot_operator_employee_id)||{employee_id:r.reshoot_operator_employee_id,employee_code:emp.employee_code,employee_name:emp.full_name,exposed_quantity:0,reshoot_quantity:0};
+        row.reshoot_quantity+=Number(r.reshoot_quantity||0);map.set(r.reshoot_operator_employee_id,row);
+      }
+      const rows=[...map.values()].map((r:any)=>({...r,reshoot_limit:r.exposed_quantity*0.02,excess_reshoot_quantity:Math.max(0,r.reshoot_quantity-r.exposed_quantity*0.02),reshoot_percent:r.exposed_quantity?100*r.reshoot_quantity/r.exposed_quantity:0})).sort((a:any,b:any)=>a.employee_code.localeCompare(b.employee_code));
+      return json({success:true,month,rows,totals:rows.reduce((t:any,r:any)=>({exposed_quantity:t.exposed_quantity+r.exposed_quantity,reshoot_quantity:t.reshoot_quantity+r.reshoot_quantity,excess_reshoot_quantity:t.excess_reshoot_quantity+r.excess_reshoot_quantity}),{exposed_quantity:0,reshoot_quantity:0,excess_reshoot_quantity:0})});
+    }
     return json({ success: false, error: "Unsupported action." }, 400);
   } catch (error) {
     console.error("ERP admin request failed:", error);
