@@ -528,7 +528,7 @@ Deno.serve(async (req: Request) => {
     if (action === "incentive_create" || action === "incentive_preview") {
       const incentiveDate = validDate(body.incentive_date, "Incentive Date", true)!;
       const teamSize = Number(body.team_size);
-      if (![1, 2].includes(teamSize)) throw new Error("Team size must be 1 or 2.");
+      if (![1, 2, 3].includes(teamSize)) throw new Error("Team size must be 1, 2, or 3 (DRT).");
       const filmQuantity = Number(body.film_quantity);
       if (!Number.isInteger(filmQuantity) || filmQuantity < 1 || filmQuantity > 100000) {
         throw new Error("Film quantity must be a positive whole number.");
@@ -574,15 +574,15 @@ Deno.serve(async (req: Request) => {
         let details: any = {
           rule_type: employeeRule ? "employee_specific" : "existing_global_rule",
           rule_name: employeeRule?.rule_name ?? globalRule?.rule_name ?? "Default existing rule",
-          threshold: Number(globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0)),
+          threshold: Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0)),
         };
         if (!employeeRule) {
-          targetFilms = Number(globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0));
+          targetFilms = Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0));
           eligibleFilms = Math.max(0, filmQuantity - targetFilms);
           amount = eligibleFilms * rate;
         } else {
           ruleId = employeeRule.id;
-          targetFilms = Number(employeeRule.target_films ?? employeeRule.free_film_threshold ?? 0);
+          targetFilms = Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? employeeRule.target_films ?? employeeRule.free_film_threshold ?? 0);
           const period = employeeRule.applicable_period || "Monthly";
           const dateObj = new Date(incentiveDate + "T00:00:00Z");
           let periodStart = incentiveDate, periodEnd = incentiveDate;
