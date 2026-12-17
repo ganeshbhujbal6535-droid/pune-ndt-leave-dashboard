@@ -408,6 +408,14 @@ Deno.serve(async (req: Request) => {
       const id = requiredText(body.id, "Attendance record ID", 60);
       const { data: existingAttendance, error: existingError } = await admin.from("attendance_records")
         .select("attendance_status,check_out,total_exposures,overtime_minutes").eq("id", id).single();
+      const requestedExposure = body.total_exposures;
+      let approvedExposure: number | undefined;
+      if (requestedExposure !== undefined) {
+        approvedExposure = Number(requestedExposure);
+        if (!Number.isSafeInteger(approvedExposure) || approvedExposure < 0 || approvedExposure > 1000000) {
+          throw new Error("Exposure quantity must be a whole number from 0 to 1,000,000.");
+        }
+      }
       if (existingError) throw existingError;
       if (["Present", "Half Day"].includes(existingAttendance.attendance_status) && !existingAttendance.check_out) {
         throw new Error("Attendance cannot be approved before OUT. Complete OUT and enter total exposures first.");
@@ -420,6 +428,7 @@ Deno.serve(async (req: Request) => {
       const approvedMinutes = Math.min(requestedMinutes, Math.max(0, Number(existingAttendance.overtime_minutes) || 0));
       const { data, error } = await admin.from("attendance_records").update({
         approved_overtime_minutes: approvedMinutes,
+        ...(approvedExposure !== undefined ? { total_exposures: approvedExposure } : {}),
         approved_by: authData.user.id,
         approved_at: new Date().toISOString(),
       }).eq("id", id).select("*").single();
