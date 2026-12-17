@@ -96,6 +96,24 @@ Deno.serve(async (req: Request) => {
       for(const row of rows){const qty=Number(row.developed_quantity);if(!Number.isSafeInteger(qty)||qty<0||qty>1000000)throw new Error("Developed quantity must be a non-negative whole number.");const {data:line,error}=await admin.from("drt_developing_lines").select("id,planned_quantity").eq("id",text(row.id,"DRT line",60)).eq("plan_id",planId).maybeSingle();if(error)throw error;if(!line)throw new Error("DRT line not found.");if(qty>Number(line.planned_quantity))throw new Error("Developed qty exceeds assigned planned qty.");const {error:updateError}=await admin.from("drt_developing_lines").update({developed_quantity:qty,submitted_at:new Date().toISOString()}).eq("id",line.id);if(updateError)throw updateError;}
       const {data,error}=await admin.from("drt_developing_plans").update({status:"Submitted",updated_at:new Date().toISOString()}).eq("id",planId).eq("operator_employee_id",emp.id).select("*").single();if(error)throw error;return json({success:true,plan:data});
     }
+    if (action === "employee_reshoot_list") {
+      const {data,error}=await admin.from("rt_reshoot_register").select("id,reshoot_date,work_program_id,film_line_id,site_plant,weld_joint_no,reshoot_quantity,reason,owner_approved,owner_remarks,work_programs(program_number),work_program_film_lines(film_size)").eq("reshoot_operator_employee_id",emp.id).order("reshoot_date",{ascending:false}).limit(200);
+      if(error)throw error;return json({success:true,entries:data||[]});
+    }
+    if (action === "employee_reshoot_save") {
+      const programId=text(body.work_program_id,"RT Program",60),lineId=text(body.film_line_id,"Film Line",60);
+      const qty=Number(body.reshoot_quantity);
+      if(!Number.isSafeInteger(qty)||qty<1||qty>1000000)throw new Error("Reshoot quantity must be a positive whole number.");
+      const date=typeof body.reshoot_date==="string"&&/^\\d{4}-\\d{2}-\\d{2}$/.test(body.reshoot_date)?body.reshoot_date:"";
+      if(!date)throw new Error("Valid reshoot date is required.");
+      const {data:assigned,error:assignedErr}=await admin.from("work_program_operators").select("id").eq("work_program_id",programId).eq("employee_id",emp.id).maybeSingle();
+      if(assignedErr)throw assignedErr;if(!assigned)throw new Error("हा RT Program तुम्हाला assign केलेला नाही.");
+      const {data:line,error:lineErr}=await admin.from("work_program_film_lines").select("id,work_program_id").eq("id",lineId).eq("work_program_id",programId).maybeSingle();
+      if(lineErr)throw lineErr;if(!line)throw new Error("Selected film line/program mismatch.");
+      const {data:entry,error}=await admin.from("rt_reshoot_register").insert({reshoot_date:date,work_program_id:programId,film_line_id:lineId,reshoot_operator_employee_id:emp.id,site_plant:text(body.site_plant,"Site/Plant",160),weld_joint_no:text(body.weld_joint_no,"Weld/Joint No.",120),reshoot_quantity:qty,reason:text(body.reason,"Reason",1000),created_by:auth.user.id}).select("id,reshoot_date,reshoot_quantity,owner_approved").single();
+      if(error)throw error;return json({success:true,entry},201);
+    }
+
     if (action === "employee_my_program") {
       const { data, error } = await admin.from("rt_jobs")
         .select("id,job_number,project_name,planned_date,shift_name,status,priority,drawing_number,applicable_code,seam_or_joint_details,customers(customer_name),customer_sites(site_name,address),rt_job_team!inner(employee_id),rt_film_entries(*)")
