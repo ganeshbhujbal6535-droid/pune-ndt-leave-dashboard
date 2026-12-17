@@ -2046,6 +2046,62 @@ Deno.serve(async (req: Request) => {
       return json({success:true,submission:update});
     }
 
+
+    if (action === "drt_developing_list") {
+      const {data,error}=await admin.from("drt_developing_plans").select("*,employees:operator_employee_id(employee_code,full_name),drt_developing_lines(*,work_programs(program_number),work_program_film_lines(film_size,customers(customer_name)))").order("plan_date",{ascending:false}).limit(500);
+      if(error) throw error;
+      return json({success:true,plans:data??[]});
+    }
+    if (action === "drt_developing_save") {
+      const date=validDate(body.plan_date,"Plan Date",true)!;
+      const code=requiredText(body.operator_employee_code,"Operator",30);
+      const entries=Array.isArray(body.lines)?body.lines:[];
+      if(!entries.length||entries.length>500) throw new Error("Select at least one RT film line.");
+      const {data:employee,error:empError}=await admin.from("employees").select("id").eq("employee_code",code).eq("is_active",true).maybeSingle();
+      if(empError) throw empError;if(!employee) throw new Error("Active operator not found.");
+      const {data:plan,error:planError}=await admin.from("drt_developing_plans").insert({plan_date:date,operator_employee_id:employee.id,created_by:authData.user.id,remarks:optionalText(body.remarks,1000)}).select("*").single();
+      if(planError) throw planError;
+      const rows=[];
+      for(const entry of entries){
+        const programId=requiredText(entry.work_program_id,"RT Program",60),lineId=requiredText(entry.film_line_id,"Film Line",60),qty=Number(entry.planned_quantity);
+        if(!Number.isSafeInteger(qty)||qty<0) throw new Error("Planned developing quantity must be a whole number.");
+        const {data:line,error}=await admin.from("work_program_film_lines").select("id,work_program_id,planned_quantity").eq("id",lineId).eq("work_program_id",programId).maybeSingle();
+        if(error) throw error;if(!line) throw new Error("Selected film line/program mismatch.");
+        if(qty>Number(line.planned_quantity)) throw new Error("Developing quantity exceeds planned film quantity.");
+        rows.push({plan_id:plan.id,work_program_id:programId,film_line_id:lineId,planned_quantity:qty});
+      }
+      const {data:written,error:writeError}=await admin.from("drt_developing_lines").insert(rows).select("*");
+      if(writeError){await admin.from("drt_developing_plans").delete().eq("id",plan.id);throw writeError;}
+      return json({success:true,plan,lines:written},201);
+    }
+    if (action === "drt_developing_review") {
+      const id=requiredText(body.plan_id,"DRT Plan ID",60),decision=requiredText(body.decision,"Decision",20);
+      if(!["Approve","Edit"].includes(decision)) throw new Error("Decision must be Approve or Edit.");
+      const rows=Array.isArray(body.lines)?body.lines:[];
+      for(const row of rows){const qty=Number(row.developed_quantity);if(!Number.isSafeInteger(qty)||qty<0)throw new Error("Developed qty must be a non-negative whole number.");const {data:line,error}=await admin.from("drt_developing_lines").select("id,planned_quantity").eq("id",requiredText(row.id,"DRT line",60)).eq("plan_id",id).maybeSingle();if(error)throw error;if(!line)throw new Error("DRT line not found.");if(qty>Number(line.planned_quantity))throw new Error("Developed quantity exceeds planned quantity.");const {error:updateError}=await admin.from("drt_developing_lines").update({developed_quantity:qty,submitted_at:new Date().toISOString()}).eq("id",line.id);if(updateError)throw updateError;}
+      const patch=decision==="Approve"?{status:"Approved",approved_by:authData.user.id,approved_at:new Date().toISOString(),updated_at:new Date().toISOString()}:{status:"Submitted",updated_at:new Date().toISOString()};
+      const {data,error}=await admin.from("drt_developing_plans").update(patch).eq("id",id).select("*").single();if(error)throw error;
+      return json({success:true,plan:data});
+    }
+    if (action === "reshoot_list") {
+      const {data,error}=await admin.from("rt_reshoot_register").select("*,work_programs(program_number),work_program_film_lines(film_size,exposed_quantity,customers(customer_name)),employees:reshoot_operator_employee_id(employee_code,full_name)").order("reshoot_date",{ascending:false}).limit(1000);
+      if(error)throw error;return json({success:true,entries:data??[]});
+    }
+    if (action === "reshoot_save") {
+      const programId=requiredText(body.work_program_id,"RT Program",60),lineId=requiredText(body.film_line_id,"Film Line",60),qty=Number(body.reshoot_quantity);
+      if(!Number.isSafeInteger(qty)||qty<1)throw new Error("Reshoot quantity must be a positive whole number.");
+      const code=optionalText(body.operator_employee_code,30);let employeeId=null;
+      if(code){const {data,error}=await admin.from("employees").select("id").eq("employee_code",code).eq("is_active",true).maybeSingle();if(error)throw error;if(!data)throw new Error("Active operator not found.");employeeId=data.id;}
+      const {data:line,error:lineError}=await admin.from("work_program_film_lines").select("id,work_program_id,exposed_quantity").eq("id",lineId).eq("work_program_id",programId).maybeSingle();
+      if(lineError)throw lineError;if(!line)throw new Error("Selected film line/program mismatch.");
+      const {data,error}=await admin.from("rt_reshoot_register").insert({reshoot_date:validDate(body.reshoot_date,"Reshoot Date",true),work_program_id:programId,film_line_id:lineId,reshoot_operator_employee_id:employeeId,site_plant:requiredText(body.site_plant,"Site/Plant",160),weld_joint_no:requiredText(body.weld_joint_no,"Weld/Joint No.",120),reshoot_quantity:qty,reason:requiredText(body.reason,"Reason",1000),created_by:authData.user.id}).select("*").single();
+      if(error)throw error;return json({success:true,entry:data},201);
+    }
+    if (action === "reshoot_owner_approve") {
+      const id=requiredText(body.id,"Reshoot ID",60),approved=body.owner_approved===true;
+      const {data,error}=await admin.from("rt_reshoot_register").update({owner_approved:approved,owner_approved_by:approved?authData.user.id:null,owner_approved_at:approved?new Date().toISOString():null,owner_remarks:optionalText(body.owner_remarks,1000),updated_at:new Date().toISOString()}).eq("id",id).select("*").single();
+      if(error)throw error;return json({success:true,entry:data});
+    }
     return json({ success: false, error: "Unsupported action." }, 400);
   } catch (error) {
     console.error("ERP admin request failed:", error);
