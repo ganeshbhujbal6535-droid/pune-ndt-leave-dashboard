@@ -427,6 +427,20 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, attendance: data });
     }
 
+    if (action === "incentive_global_rates_save") {
+      const effectiveFrom = validDate(requiredText(body.effective_from, "Effective From", 10), "Effective From", true)!;
+      const rates = [{team_size:1,rate:Number(body.single_operator_rate),threshold:0,name:"Owner Rate — Single RT Operator"},{team_size:2,rate:Number(body.team_operator_rate),threshold:60,name:"Owner Rate — RT Team"},{team_size:3,rate:Number(body.drt_rate),threshold:0,name:"Owner Rate — DRT"}];
+      for (const item of rates) if (!Number.isFinite(item.rate) || item.rate < 0 || item.rate > 1000000) throw new Error("Invalid incentive rate.");
+      const saved:any[]=[];
+      for (const item of rates) {
+        const {data:existing,error:findError}=await admin.from("incentive_rules").select("id").is("employee_id",null).eq("team_size",item.team_size).eq("is_active",true).lte("effective_from",effectiveFrom).or("effective_to.is.null,effective_to.gte."+effectiveFrom).order("effective_from",{ascending:false}).limit(1).maybeSingle();
+        if(findError) throw findError;
+        const record={rule_name:item.name,employee_id:null,team_size:item.team_size,free_film_threshold:item.threshold,target_films:item.threshold,rate_per_film_per_person:item.rate,target_bonus:0,extra_quantity_bonus:0,special_bonus:0,applicable_period:"Daily",slab_config:[],effective_from:effectiveFrom,effective_to:null,is_active:true};
+        const write=existing?await admin.from("incentive_rules").update(record).eq("id",existing.id).select("*").single():await admin.from("incentive_rules").insert(record).select("*").single();
+        if(write.error) throw write.error; saved.push(write.data);
+      }
+      return json({success:true,rates:saved});
+    }
     if (action === "incentive_rule_list") {
       const { data, error } = await admin.from("incentive_rules")
         .select("*,employees(employee_code,full_name)")
