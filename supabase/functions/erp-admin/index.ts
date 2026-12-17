@@ -582,7 +582,7 @@ Deno.serve(async (req: Request) => {
           amount = eligibleFilms * rate;
         } else {
           ruleId = employeeRule.id;
-          targetFilms = Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? employeeRule.target_films ?? employeeRule.free_film_threshold ?? 0);
+          targetFilms = Number(employeeRule.target_films ?? employeeRule.free_film_threshold ?? globalRule?.target_films ?? globalRule?.free_film_threshold ?? 0);
           const period = employeeRule.applicable_period || "Monthly";
           const dateObj = new Date(incentiveDate + "T00:00:00Z");
           let periodStart = incentiveDate, periodEnd = incentiveDate;
