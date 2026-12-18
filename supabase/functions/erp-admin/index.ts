@@ -2096,7 +2096,7 @@ Deno.serve(async (req: Request) => {
         const {error:lineUpdateError}=await admin.from("work_program_film_lines").update({exposed_quantity:qty,updated_at:now}).eq("id",line.id);
         if(lineUpdateError) throw lineUpdateError;
       }
-      return json({success:true,submission:update});
+      return json({success:true,submission:data});
     }
 
 
