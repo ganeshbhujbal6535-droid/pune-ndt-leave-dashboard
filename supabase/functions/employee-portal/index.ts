@@ -83,6 +83,53 @@ Deno.serve(async (req: Request) => {
     if (!emp || !emp.is_active) return json({ success: false, error: "Employee account is inactive or not linked." }, 403);
 
 
+    const todayDate = new Date().toISOString().slice(0,10);
+    if (action === "employee_attendance_state") {
+      const {data:shifts,error:shiftErr}=await admin.from("attendance_shifts").select("id,shift_code,shift_name,start_time,end_time,is_night_shift").eq("is_active",true).order("shift_code");
+      if(shiftErr)throw shiftErr;
+      const {data:attendance,error}=await admin.from("attendance_records").select("*").eq("employee_id",emp.id).eq("attendance_date",todayDate).order("created_at",{ascending:false}).limit(1);
+      if(error)throw error;
+      const {data:leaveRequests,error:leaveErr}=await admin.from("leave_requests").select("id,request_number,leave_type,start_date,end_date,total_days,reason,status,requested_at,approval_remarks").eq("employee_id",emp.id).order("requested_at",{ascending:false}).limit(100);
+      if(leaveErr)throw leaveErr;
+      return json({success:true,attendance:attendance?.[0]||null,shifts:shifts||[],leave_requests:leaveRequests||[]});
+    }
+    if (action === "employee_check_in") {
+      const shiftId=text(body.shift_id,"Shift",60),now=new Date().toISOString();
+      const lat=Number(body.latitude),lon=Number(body.longitude),accuracy=Number(body.accuracy);
+      if(!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180||!Number.isFinite(accuracy)||accuracy<0)throw new Error("Valid GPS coordinates are required.");
+      const {data:shift,error:shiftErr}=await admin.from("attendance_shifts").select("id").eq("id",shiftId).eq("is_active",true).maybeSingle();
+      if(shiftErr)throw shiftErr;if(!shift)throw new Error("Active Shift not found.");
+      const {data:existing,error:existingErr}=await admin.from("attendance_records").select("id,check_in,check_out").eq("employee_id",emp.id).eq("attendance_date",todayDate).order("created_at",{ascending:false}).limit(1);
+      if(existingErr)throw existingErr;if(existing?.[0]?.check_in&&!existing[0].check_out)throw new Error("आजचे Check-in आधीच झाले आहे.");
+      const payload={employee_id:emp.id,attendance_date:todayDate,shift_id:shiftId,attendance_status:"Present",check_in:now,check_in_latitude:lat,check_in_longitude:lon,check_in_accuracy_m:accuracy,check_in_location_captured_at:now,entered_by:auth.user.id};
+      const {data,error}=await admin.from("attendance_records").insert(payload).select("*").single();if(error)throw error;
+      return json({success:true,attendance:data});
+    }
+    if (action === "employee_check_out") {
+      const id=text(body.id,"Attendance ID",60),now=new Date().toISOString(),exposures=Number(body.total_exposures);
+      const lat=Number(body.latitude),lon=Number(body.longitude),accuracy=Number(body.accuracy);
+      if(!Number.isSafeInteger(exposures)||exposures<0)throw new Error("Total Exposure Qty must be a non-negative whole number.");
+      if(!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180||!Number.isFinite(accuracy)||accuracy<0)throw new Error("Valid GPS coordinates are required.");
+      const {data:record,error:recordErr}=await admin.from("attendance_records").select("id,check_in,employee_id,shift_id,break_minutes").eq("id",id).eq("employee_id",emp.id).maybeSingle();
+      if(recordErr)throw recordErr;if(!record||!record.check_in)throw new Error("Check-in record not found.");
+      if(Date.parse(now)<=Date.parse(record.check_in))throw new Error("Check-out time must be after Check-in.");
+      const worked=Math.max(0,Math.round((Date.parse(now)-Date.parse(record.check_in))/60000)-Number(record.break_minutes||0));
+      const {data:shift,error:shiftErr}=await admin.from("attendance_shifts").select("minimum_duty_hours").eq("id",record.shift_id).maybeSingle();if(shiftErr)throw shiftErr;
+      const ot=Math.max(0,worked-Math.round(Number(shift?.minimum_duty_hours||12)*60));
+      const {data,error}=await admin.from("attendance_records").update({check_out:now,total_exposures:exposures,check_out_latitude:lat,check_out_longitude:lon,check_out_accuracy_m:accuracy,check_out_location_captured_at:now,worked_minutes:worked,overtime_minutes:ot,updated_at:now}).eq("id",id).eq("employee_id",emp.id).is("check_out",null).select("*").single();
+      if(error)throw error;return json({success:true,attendance:data});
+    }
+    if (action === "employee_leave_submit") {
+      const type=text(body.leave_type,"Leave Type",20),start=text(body.start_date,"From Date",10),end=text(body.end_date,"To Date",10);
+      if(!["CL","SL","EL","Emergency"].includes(type))throw new Error("Invalid leave type.");
+      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||end<start)throw new Error("Invalid leave date range.");
+      const days=Math.floor((Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000)+1;
+      if(days<1||days>365)throw new Error("Invalid leave duration.");
+      const requestNumber="PNS/LV/"+new Date().getFullYear()+"/"+crypto.randomUUID().slice(0,8).toUpperCase();
+      const {data,error}=await admin.from("leave_requests").insert({request_number:requestNumber,employee_id:emp.id,leave_type:type,start_date:start,end_date:end,total_days:days,reason:typeof body.reason==="string"?body.reason.slice(0,1000):"",status:"Pending"}).select("*").single();
+      if(error)throw error;return json({success:true,request:data},201);
+    }
+
     if (action === "employee_drt_my_plans") {
       const {data,error}=await admin.from("drt_developing_plans").select("*,drt_developing_lines(*,work_programs(program_number),work_program_film_lines(film_size,customers(customer_name)))").eq("operator_employee_id",emp.id).order("plan_date",{ascending:false}).limit(100);
       if(error)throw error;return json({success:true,plans:data||[]});
