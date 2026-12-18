@@ -1959,12 +1959,21 @@ Deno.serve(async (req: Request) => {
       if(!operators.length||(mode==="Single"&&operators.length!==1)||(mode==="Team"&&operators.length<1)) throw new Error("Assign employee(s) according to Operator Mode.");
       const rawLines=Array.isArray(body.lines)?body.lines:[];
       if(!rawLines.length||rawLines.length>100) throw new Error("Add between 1 and 100 company film lines.");
-      const lines=rawLines.map((x:any)=>{
+      const parsedLines=rawLines.map((x:any)=>{
         const customerName=requiredText(x.customer_name,"Company",160),filmSize=requiredText(x.film_size,"Film Size",40);
         const plant=Number(x.plant_quantity),planned=Number(x.planned_quantity),exposed=Number(x.exposed_quantity??0);
         if(!Number.isSafeInteger(plant)||plant<1||!Number.isSafeInteger(planned)||planned<1||!Number.isSafeInteger(exposed)||exposed<0||exposed>planned) throw new Error("Plant, Planned and Actual Exposed quantities must be whole numbers; actual cannot exceed planned.");
         return {customerName,filmSize,plant,planned,exposed};
       });
+      // Merge duplicate company/film-size inputs to satisfy the DB unique key.
+      const groupedLines=new Map<string,typeof parsedLines[number]>();
+      for(const line of parsedLines){
+        const key=line.customerName.trim().toLocaleLowerCase()+"|"+line.filmSize.trim().toLocaleLowerCase();
+        const prior=groupedLines.get(key);
+        if(prior){prior.plant+=line.plant;prior.planned+=line.planned;prior.exposed+=line.exposed;}
+        else groupedLines.set(key,{...line});
+      }
+      const lines=[...groupedLines.values()];
       const [customersRes,employeesRes,numberRes]=await Promise.all([
         admin.from("customers").select("id,customer_name").in("customer_name",lines.map(x=>x.customerName)),
         admin.from("employees").select("id,employee_code,full_name").eq("is_active",true).in("employee_code",operators),
