@@ -122,7 +122,7 @@ Deno.serve(async (req: Request) => {
     if (action === "employee_leave_submit") {
       const type=text(body.leave_type,"Leave Type",20),start=text(body.start_date,"From Date",10),end=text(body.end_date,"To Date",10);
       if(!["CL","SL","EL","Emergency"].includes(type))throw new Error("Invalid leave type.");
-      if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(start)||!/^\\d{4}-\\d{2}-\\d{2}$/.test(end)||end<start)throw new Error("Invalid leave date range.");
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start)throw new Error("Invalid leave date range.");
       const days=Math.floor((Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000)+1;
       if(days<1||days>365)throw new Error("Invalid leave duration.");
       const requestNumber="PNS/LV/"+new Date().getFullYear()+"/"+crypto.randomUUID().slice(0,8).toUpperCase();
