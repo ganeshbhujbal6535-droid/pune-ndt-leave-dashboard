@@ -115,12 +115,12 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "employee_my_program") {
-      const { data, error } = await admin.from("rt_jobs")
-        .select("id,job_number,project_name,planned_date,shift_name,status,priority,drawing_number,applicable_code,seam_or_joint_details,customers(customer_name),customer_sites(site_name,address),rt_job_team!inner(employee_id),rt_film_entries(*)")
-        .eq("rt_job_team.employee_id", emp.id)
-        .order("planned_date", { ascending: false }).limit(100);
+      const { data, error } = await admin.from("work_programs")
+        .select("id,program_number,program_date,activity,source_activity_ci,equipment_serial_number,status,work_program_operators!inner(employee_id),work_program_film_lines(id,work_program_id,customer_id,film_size,planned_quantity,customers(customer_name),submission:work_program_actual_submissions(id,actual_quantity,status,submitted_at,owner_remarks))")
+        .eq("work_program_operators.employee_id", emp.id)
+        .order("program_date", { ascending: false }).limit(100);
       if (error) throw error;
-      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name }, jobs: data || [] });
+      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name }, programs: data || [] });
     }
 
     if (action === "employee_actual_save") {
