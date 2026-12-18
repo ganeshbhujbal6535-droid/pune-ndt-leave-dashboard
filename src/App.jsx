@@ -403,8 +403,8 @@ function WorkProgramWorkspace({client}){
 @media(min-width:701px){.wp-create-panel form>div:first-child{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));}
 .wp-create-panel .wp-film-line{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));}}
 `}</style>\n\n <section className="panel wp-create-panel"><div className="wp-section-heading"><div><p className="wp-kicker">PLANNING & ASSIGNMENT</p><h2 style={{marginTop:0}}>RT Work Program</h2><p className="muted">Create a Radiography Testing Plan and assign one or more operators.</p></div><span className="wp-step">01 · CREATE</span></div><p className="muted">Radiography Testing Plan · Operator Assignment · Actual Exposed Qty · Print/PDF</p><form onSubmit={save} style={{display:"grid",gap:12}}>
- {form.operator_mode==="DRT"?<>
   <label>Operator Mode<select value={form.operator_mode} onChange={e=>setForm(p=>({...p,operator_mode:e.target.value,operators:[]}))}><option>Single</option><option>Team</option><option>DRT</option></select></label>
+ {form.operator_mode==="DRT"?<>
   <div><b>Operator Name(s)</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{employees.map(e=><label key={e.employee_id} style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={form.operators.includes(e.employee_id)} onChange={()=>toggleOperator(e.employee_id)}/>{e.employee_id} — {e.employee_name}</label>)}</div></div>
   <label>Total Films for Developing<input type="number" min="0" max="1000000" step="1" required value={form.total_films_for_developing||""} onChange={e=>setField("total_films_for_developing",e.target.value)}/></label>
   <button disabled={saving||!form.operators.length}>{saving?"Saving...":"Save & Assign Work Program"}</button>
