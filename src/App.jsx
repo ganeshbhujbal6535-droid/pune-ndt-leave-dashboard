@@ -414,7 +414,6 @@ function WorkProgramWorkspace({client}){
    <label>Activity<input required value={form.activity} onChange={e=>setField("activity",e.target.value)}/></label>
    <label>Source Activity (Ci)<input type="number" min="0.01" step="0.01" required value={form.source_activity_ci} onChange={e=>setField("source_activity_ci",e.target.value)}/></label>
    <label>Equipment Sr. No.<input required value={form.equipment_serial_number} onChange={e=>setField("equipment_serial_number",e.target.value)}/></label>
-   <label>Operator Mode<select value={form.operator_mode} onChange={e=>setForm(p=>({...p,operator_mode:e.target.value,operators:[]}))}><option>Single</option><option>Team</option><option>DRT</option></select></label>
   </div>
   <div><b>Operator Name(s)</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{employees.map(e=><label key={e.employee_id} style={{display:"flex",gap:6,alignItems:"center"}}><input type="checkbox" checked={form.operators.includes(e.employee_id)} onChange={()=>toggleOperator(e.employee_id)}/>{e.employee_id} — {e.employee_name}</label>)}</div></div>
   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><h3 style={{margin:0}}>Company-wise Film Plan</h3><button type="button" className="secondary" onClick={()=>setLines(p=>[...p,{customer_name:"",film_size:'3" x 5"',plant_quantity:"1",planned_quantity:"1",exposed_quantity:"0"}])}>+ Add Film Line</button></div>
