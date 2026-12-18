@@ -2075,7 +2075,7 @@ Deno.serve(async (req: Request) => {
       for(const entry of entries){
         const programId=requiredText(entry.work_program_id,"RT Program",60),lineId=requiredText(entry.film_line_id,"Film Line",60),qty=Number(entry.planned_quantity);
         if(!Number.isSafeInteger(qty)||qty<0) throw new Error("Planned developing quantity must be a whole number.");
-        const {data:line,error}=await admin.from("work_program_film_lines").select("id,work_program_id,planned_quantity").eq("id",lineId).eq("work_program_id",programId).maybeSingle();
+        const {data:line,error}=await admin.from("work_program_film_lines").select("id,work_program_id,planned_quantity,work_programs!inner(operator_mode)").eq("id",lineId).eq("work_program_id",programId).eq("work_programs.operator_mode","DRT").maybeSingle();
         if(error) throw error;if(!line) throw new Error("Selected film line/program mismatch.");
         if(qty>Number(line.planned_quantity)) throw new Error("Developing quantity exceeds planned film quantity.");
         rows.push({plan_id:plan.id,work_program_id:programId,film_line_id:lineId,planned_quantity:qty});
