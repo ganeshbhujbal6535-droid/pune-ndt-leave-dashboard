@@ -2012,7 +2012,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "drt_work_program_review_list") {
       const {data,error}=await admin.from("work_program_drt_submissions")
-        .select("id,work_program_id,employee_id,developed_films,status,submitted_at,approved_at,owner_remarks,work_programs(program_number,total_films_for_developing,created_at),employees:employee_id(employee_code,full_name)")
+        .select("id,work_program_id,employee_id,developed_films,status,submitted_at,approved_at,owner_remarks,work_programs(program_number,total_films_for_developing,created_at),employees(employee_code,full_name)")
         .order("created_at",{ascending:false}).limit(500);
       if(error) throw error;
       return json({success:true,submissions:data??[]});
