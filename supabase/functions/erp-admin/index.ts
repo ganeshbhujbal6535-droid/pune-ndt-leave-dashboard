@@ -2025,9 +2025,10 @@ Deno.serve(async (req: Request) => {
       const submissionId=requiredText(body.submission_id,"Submission ID",60);
       const decision=requiredText(body.decision,"Decision",20);
       if(!["Approve","Edit"].includes(decision)) throw new Error("Decision must be Approve or Edit.");
-      const qty=Number(body.actual_quantity);
+      const qty=Number(body.actual_quantity),reshootQty=Number(body.reshoot_quantity??0);
       if(!Number.isSafeInteger(qty)||qty<0) throw new Error("Actual Quantity must be a non-negative whole number.");
-      const {data:submission,error:readError}=await admin.from("work_program_actual_submissions").select("id,actual_quantity,status,film_line_id,work_program_id,submitted_by_employee_id").eq("id",submissionId).maybeSingle();
+      if(!Number.isSafeInteger(reshootQty)||reshootQty<0) throw new Error("Reshoot Quantity must be a non-negative whole number.");
+      const {data:submission,error:readError}=await admin.from("work_program_actual_submissions").select("id,actual_quantity,reshoot_quantity,status,film_line_id,work_program_id,submitted_by_employee_id").eq("id",submissionId).maybeSingle();
       if(readError) throw readError;if(!submission) throw new Error("Actual Quantity submission not found.");
       const {data:line,error:lineError}=await admin.from("work_program_film_lines").select("id,planned_quantity").eq("id",submission.film_line_id).maybeSingle();
       if(lineError) throw lineError;if(!line) throw new Error("Related film line not found.");
@@ -2035,7 +2036,7 @@ Deno.serve(async (req: Request) => {
       const now=new Date().toISOString();
       const remarks=optionalText(body.owner_remarks,1000);
       const status=decision==="Approve"?"Approved":submission.status;
-      const {data,error:updateError}=await admin.from("work_program_actual_submissions").update({actual_quantity:qty,status,approved_by:decision==="Approve"?authData.user.id:submission.status==="Approved"?authData.user.id:null,approved_at:decision==="Approve"?now:submission.status==="Approved"?now:null,owner_remarks:remarks,updated_at:now}).eq("id",submissionId).select("*").single();
+      const {data,error:updateError}=await admin.from("work_program_actual_submissions").update({actual_quantity:qty,reshoot_quantity:reshootQty,status,approved_by:decision==="Approve"?authData.user.id:submission.status==="Approved"?authData.user.id:null,approved_at:decision==="Approve"?now:submission.status==="Approved"?now:null,owner_remarks:remarks,updated_at:now}).eq("id",submissionId).select("*").single();
       if(updateError) throw updateError;
       const {error:auditError}=await admin.from("work_program_actual_audit").insert({submission_id:submissionId,old_quantity:submission.actual_quantity,new_quantity:qty,changed_by_user_id:authData.user.id,change_source:decision==="Approve"?"Owner Approval":"Owner Edit",note:remarks});
       if(auditError) throw auditError;
