@@ -2104,7 +2104,7 @@ Deno.serve(async (req: Request) => {
     }
     if (action === "monthly_reshoot_report") {
       const month=requiredText(body.month,"Report month",7);
-      if(!/^\\d{4}-\\d{2}$/.test(month)) throw new Error("Report month must be YYYY-MM.");
+      if(!/^\d{4}-\d{2}$/.test(month)) throw new Error("Report month must be YYYY-MM.");
       const from=month+"-01",to=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)).toISOString().slice(0,10);
       const [programsRes,reshootsRes]=await Promise.all([
         admin.from("work_programs").select("id,program_date,work_program_film_lines(exposed_quantity),work_program_operators(employee_id,employees:employee_id(employee_code,full_name))").gte("program_date",from).lt("program_date",to),
