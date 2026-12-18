@@ -1956,13 +1956,17 @@ Deno.serve(async (req: Request) => {
       if(employeesRes.error) throw employeesRes.error;
       const employeeMap=new Map((employeesRes.data??[]).map((x:any)=>[x.employee_code,x]));
       if(employeeMap.size!==operators.length) throw new Error("One or more assigned employees are inactive or missing.");
-      const numberRes=await admin.from("work_programs").select("program_number").order("created_at",{ascending:false}).limit(1);
+      const programDate=mode==="DRT"?(new Date().toISOString().slice(0,10)):validDate(body.program_date,"Program Date",true)!;
+      const programPrefix="PNS/WP/"+programDate.slice(0,4)+"/";
+      // Derive the next sequence from the highest existing number for this year,
+      // not the most recently created row (which may belong to another year or be stale).
+      const numberRes=await admin.from("work_programs").select("program_number")
+        .like("program_number",programPrefix+"%").order("program_number",{ascending:false}).limit(1);
       if(numberRes.error) throw numberRes.error;
       const latest=numberRes.data?.[0]?.program_number||"";
       const seqMatch=latest.match(/(\\d+)$/);
       const next=String((seqMatch?Number(seqMatch[1]):0)+1).padStart(4,"0");
-      const programDate=mode==="DRT"?(new Date().toISOString().slice(0,10)):validDate(body.program_date,"Program Date",true)!;
-      const programNumber="PNS/WP/"+programDate.slice(0,4)+"/"+next;
+      const programNumber=programPrefix+next;
       if(mode==="DRT"){
         const total=Number(body.total_films_for_developing);
         if(!Number.isSafeInteger(total)||total<0||total>1000000) throw new Error("Total Films for Developing must be a whole number from 0 to 1,000,000.");
