@@ -165,10 +165,16 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await admin.from("work_programs")
         .select("id,program_number,program_date,activity,source_activity_ci,equipment_serial_number,status,work_program_operators!inner(employee_id),work_program_film_lines(id,work_program_id,customer_id,film_size,planned_quantity,customers(customer_name),submission:work_program_actual_submissions(id,actual_quantity,status,submitted_at,owner_remarks))")
         .eq("work_program_operators.employee_id", emp.id)
-        .or("status.is.null,status.neq.Approved")
         .order("program_date", { ascending: false }).limit(100);
       if (error) throw error;
-      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name }, programs: data || [] });
+      // Hide an entire RT Work Program from the employee once every film line
+      // has an Owner-approved actual quantity. Keep it visible if any line is
+      // still pending or has not been submitted yet.
+      const visiblePrograms = (data || []).filter((program: any) => {
+        const lines = program.work_program_film_lines || [];
+        return lines.length === 0 || lines.some((line: any) => line.submission?.status !== "Approved");
+      });
+      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.employee.full_name }, programs: visiblePrograms });
     }
 
     if (action === "employee_work_program_actual_save") {
