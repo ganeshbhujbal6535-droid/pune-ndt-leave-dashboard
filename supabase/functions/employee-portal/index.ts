@@ -149,6 +149,10 @@ Deno.serve(async (req: Request) => {
       if(submission.status==="Approved")throw new Error("Owner-approved Developed Films quantity is locked.");
       const total=Number((submission as any).work_programs?.total_films_for_developing??0);
       if(qty>total)throw new Error("Developed Films cannot exceed Total Films for Developing.");
+      const {data:teamRows,error:teamError}=await admin.from("work_program_drt_submissions").select("id,developed_films").eq("work_program_id",submission.work_program_id).neq("id",submissionId);
+      if(teamError)throw teamError;
+      const teamTotal=(teamRows||[]).reduce((sum:any,row:any)=>sum+Number(row.developed_films||0),0)+qty;
+      if(teamTotal>total)throw new Error("Combined DRT operators' Developed Films cannot exceed Total Films for Developing.");
       const now=new Date().toISOString();
       const {data,error}=await admin.from("work_program_drt_submissions")
         .update({developed_films:qty,status:"Submitted",submitted_at:now,updated_at:now})
