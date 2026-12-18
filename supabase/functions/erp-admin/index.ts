@@ -1964,7 +1964,7 @@ Deno.serve(async (req: Request) => {
         .like("program_number",programPrefix+"%").order("program_number",{ascending:false}).limit(1);
       if(numberRes.error) throw numberRes.error;
       const latest=numberRes.data?.[0]?.program_number||"";
-      const seqMatch=latest.match(/(\\d+)$/);
+      const seqMatch=latest.match(/(\d+)$/);
       const next=String((seqMatch?Number(seqMatch[1]):0)+1).padStart(4,"0");
       const programNumber=programPrefix+next;
       if(mode==="DRT"){
