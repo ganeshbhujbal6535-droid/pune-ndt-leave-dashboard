@@ -2090,7 +2090,7 @@ Deno.serve(async (req: Request) => {
       const status=decision==="Approve"?"Approved":submission.status;
       const {data,error:updateError}=await admin.from("work_program_actual_submissions").update({actual_quantity:qty,reshoot_quantity:reshootQty,status,approved_by:decision==="Approve"?authData.user.id:submission.status==="Approved"?authData.user.id:null,approved_at:decision==="Approve"?now:submission.status==="Approved"?now:null,owner_remarks:remarks,updated_at:now}).eq("id",submissionId).select("*").single();
       if(updateError) throw updateError;
-      const {error:auditError}=await admin.from("work_program_actual_audit").insert({submission_id:submissionId,old_quantity:submission.actual_quantity,new_quantity:qty,changed_by_user_id:authData.user.id,change_source:decision==="Approve"?"Owner Approval":"Owner Edit",note:remarks});
+      const {error:auditError}=await admin.from("work_program_actual_audit").insert({submission_id:submissionId,old_quantity:submission.actual_quantity,new_quantity:qty,changed_by_user_id:authData.user.id,change_source:decision==="Approve"?"Approval":"Owner",note:remarks});
       if(auditError) throw auditError;
       if(decision==="Approve"){
         const {error:lineUpdateError}=await admin.from("work_program_film_lines").update({exposed_quantity:qty,updated_at:now}).eq("id",line.id);
