@@ -2026,6 +2026,10 @@ Deno.serve(async (req: Request) => {
       if(priorError) throw priorError;if(!prior) throw new Error("DRT submission not found.");
       const total=Number((prior as any).work_programs?.total_films_for_developing??0);
       if(quantity>total) throw new Error("Developed Films cannot exceed Total Films for Developing.");
+      const {data:teamRows,error:teamError}=await admin.from("work_program_drt_submissions").select("id,developed_films").eq("work_program_id",prior.work_program_id).neq("id",id);
+      if(teamError) throw teamError;
+      const teamTotal=(teamRows??[]).reduce((sum:number,row:any)=>sum+Number(row.developed_films||0),0)+quantity;
+      if(teamTotal>total) throw new Error("Combined DRT operators' Developed Films cannot exceed Total Films for Developing.");
       const approve=body.decision==="Approve";
       const patch:any={developed_films:quantity,updated_at:new Date().toISOString()};
       if(approve){patch.status="Approved";patch.approved_by=authData.user.id;patch.approved_at=new Date().toISOString();}
