@@ -1948,15 +1948,42 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "work_program_save") {
-      const programDate=validDate(body.program_date,"Program Date",true)!;
+      const mode=requiredText(body.operator_mode,"Operator Mode",20);
+      if(!["Single","Team","DRT"].includes(mode)) throw new Error("Operator Mode must be Single, Team or DRT.");
+      const operators=Array.isArray(body.operators)?[...new Set(body.operators.map((x:any)=>requiredText(x,"Operator Employee ID",30)))]:[];
+      if(!operators.length||(mode==="Single"&&operators.length!==1)) throw new Error("Assign employee(s) according to Operator Mode.");
+      const employeesRes=await admin.from("employees").select("id,employee_code,full_name").eq("is_active",true).in("employee_code",operators);
+      if(employeesRes.error) throw employeesRes.error;
+      const employeeMap=new Map((employeesRes.data??[]).map((x:any)=>[x.employee_code,x]));
+      if(employeeMap.size!==operators.length) throw new Error("One or more assigned employees are inactive or missing.");
+      const numberRes=await admin.from("work_programs").select("program_number").order("created_at",{ascending:false}).limit(1);
+      if(numberRes.error) throw numberRes.error;
+      const latest=numberRes.data?.[0]?.program_number||"";
+      const seqMatch=latest.match(/(\\d+)$/);
+      const next=String((seqMatch?Number(seqMatch[1]):0)+1).padStart(4,"0");
+      const programDate=mode==="DRT"?(new Date().toISOString().slice(0,10)):validDate(body.program_date,"Program Date",true)!;
+      const programNumber="PNS/WP/"+programDate.slice(0,4)+"/"+next;
+      if(mode==="DRT"){
+        const total=Number(body.total_films_for_developing);
+        if(!Number.isSafeInteger(total)||total<0||total>1000000) throw new Error("Total Films for Developing must be a whole number from 0 to 1,000,000.");
+        const {data:program,error:programError}=await admin.from("work_programs").insert({
+          program_number:programNumber,program_date:programDate,activity:"DRT Developing",
+          source_activity_ci:0,equipment_serial_number:"DRT",operator_mode:"DRT",
+          total_films_for_developing:total,status:"Assigned",created_by:authData.user.id
+        }).select("*").single();
+        if(programError) throw programError;
+        const operatorRows=operators.map((code:string)=>({work_program_id:program.id,employee_id:employeeMap.get(code).id}));
+        const operatorWrite=await admin.from("work_program_operators").insert(operatorRows);
+        if(operatorWrite.error){await admin.from("work_programs").delete().eq("id",program.id);throw operatorWrite.error;}
+        const submissionRows=operators.map((code:string)=>({work_program_id:program.id,employee_id:employeeMap.get(code).id,status:"Assigned"}));
+        const submissionWrite=await admin.from("work_program_drt_submissions").insert(submissionRows);
+        if(submissionWrite.error){await admin.from("work_programs").delete().eq("id",program.id);throw submissionWrite.error;}
+        return json({success:true,program:{...program,operators}},201);
+      }
       const activity=requiredText(body.activity,"Activity",120);
       const sourceCi=Number(body.source_activity_ci);
       if(!Number.isFinite(sourceCi)||sourceCi<=0) throw new Error("Source Activity must be greater than zero.");
       const equipment=requiredText(body.equipment_serial_number,"Equipment Sr. No.",100);
-      const mode=requiredText(body.operator_mode,"Operator Mode",20);
-      if(!["Single","Team"].includes(mode)) throw new Error("Operator Mode must be Single or Team.");
-      const operators=Array.isArray(body.operators)?[...new Set(body.operators.map((x:any)=>requiredText(x,"Operator Employee ID",30)))]:[];
-      if(!operators.length||(mode==="Single"&&operators.length!==1)||(mode==="Team"&&operators.length<1)) throw new Error("Assign employee(s) according to Operator Mode.");
       const rawLines=Array.isArray(body.lines)?body.lines:[];
       if(!rawLines.length||rawLines.length>100) throw new Error("Add between 1 and 100 company film lines.");
       const parsedLines=rawLines.map((x:any)=>{
@@ -1965,29 +1992,13 @@ Deno.serve(async (req: Request) => {
         if(!Number.isSafeInteger(plant)||plant<1||!Number.isSafeInteger(planned)||planned<1||!Number.isSafeInteger(exposed)||exposed<0||exposed>planned) throw new Error("Plant, Planned and Actual Exposed quantities must be whole numbers; actual cannot exceed planned.");
         return {customerName,filmSize,plant,planned,exposed};
       });
-      // Merge duplicate company/film-size inputs to satisfy the DB unique key.
       const groupedLines=new Map<string,typeof parsedLines[number]>();
-      for(const line of parsedLines){
-        const key=line.customerName.trim().toLocaleLowerCase()+"|"+line.filmSize.trim().toLocaleLowerCase();
-        const prior=groupedLines.get(key);
-        if(prior){prior.plant+=line.plant;prior.planned+=line.planned;prior.exposed+=line.exposed;}
-        else groupedLines.set(key,{...line});
-      }
+      for(const line of parsedLines){const key=line.customerName.trim().toLocaleLowerCase()+"|"+line.filmSize.trim().toLocaleLowerCase();const prior=groupedLines.get(key);if(prior){prior.plant+=line.plant;prior.planned+=line.planned;prior.exposed+=line.exposed;}else groupedLines.set(key,{...line});}
       const lines=[...groupedLines.values()];
-      const [customersRes,employeesRes,numberRes]=await Promise.all([
-        admin.from("customers").select("id,customer_name").in("customer_name",lines.map(x=>x.customerName)),
-        admin.from("employees").select("id,employee_code,full_name").eq("is_active",true).in("employee_code",operators),
-        admin.from("work_programs").select("program_number").order("created_at",{ascending:false}).limit(1)
-      ]);
-      for(const r of [customersRes,employeesRes,numberRes]) if(r.error) throw r.error;
+      const customersRes=await admin.from("customers").select("id,customer_name").in("customer_name",lines.map(x=>x.customerName));
+      if(customersRes.error) throw customersRes.error;
       const customerMap=new Map((customersRes.data??[]).map((x:any)=>[x.customer_name,x.id]));
       for(const line of lines) if(!customerMap.has(line.customerName)) throw new Error("Company not found in Customer Master: "+line.customerName);
-      const employeeMap=new Map((employeesRes.data??[]).map((x:any)=>[x.employee_code,x]));
-      if(employeeMap.size!==operators.length) throw new Error("One or more assigned employees are inactive or missing.");
-      const latest=numberRes.data?.[0]?.program_number||"";
-      const seqMatch=latest.match(/(\d+)$/);
-      const next=String((seqMatch?Number(seqMatch[1]):0)+1).padStart(4,"0");
-      const programNumber="PNS/WP/"+programDate.slice(0,4)+"/"+next;
       const {data:program,error:programError}=await admin.from("work_programs").insert({program_number:programNumber,program_date:programDate,activity,source_activity_ci:sourceCi,equipment_serial_number:equipment,operator_mode:mode,status:"Assigned",remarks:optionalText(body.remarks,1000),created_by:authData.user.id}).select("*").single();
       if(programError) throw programError;
       const lineRows=lines.map((x:any)=>({work_program_id:program.id,customer_id:customerMap.get(x.customerName),film_size:x.filmSize,plant_quantity:x.plant,planned_quantity:x.planned,exposed_quantity:x.exposed}));
@@ -1997,6 +2008,30 @@ Deno.serve(async (req: Request) => {
       const operatorWrite=await admin.from("work_program_operators").insert(operatorRows);
       if(operatorWrite.error){await admin.from("work_program_film_lines").delete().eq("work_program_id",program.id);await admin.from("work_programs").delete().eq("id",program.id);throw operatorWrite.error;}
       return json({success:true,program:{...program,work_program_film_lines:lineWrite.data}},201);
+    }
+
+    if (action === "drt_work_program_review_list") {
+      const {data,error}=await admin.from("work_program_drt_submissions")
+        .select("id,work_program_id,employee_id,developed_films,status,submitted_at,approved_at,owner_remarks,work_programs(program_number,total_films_for_developing,created_at),employees:employee_id(employee_code,full_name)")
+        .order("created_at",{ascending:false}).limit(500);
+      if(error) throw error;
+      return json({success:true,submissions:data??[]});
+    }
+    if (action === "drt_work_program_review") {
+      const id=requiredText(body.id,"DRT submission ID",60);
+      const quantity=Number(body.developed_films);
+      if(!Number.isSafeInteger(quantity)||quantity<0||quantity>1000000) throw new Error("Developed Films must be a non-negative whole number.");
+      const {data:prior,error:priorError}=await admin.from("work_program_drt_submissions")
+        .select("id,status,work_program_id,work_programs(total_films_for_developing)").eq("id",id).maybeSingle();
+      if(priorError) throw priorError;if(!prior) throw new Error("DRT submission not found.");
+      const total=Number((prior as any).work_programs?.total_films_for_developing??0);
+      if(quantity>total) throw new Error("Developed Films cannot exceed Total Films for Developing.");
+      const approve=body.decision==="Approve";
+      const patch:any={developed_films:quantity,updated_at:new Date().toISOString()};
+      if(approve){patch.status="Approved";patch.approved_by=authData.user.id;patch.approved_at=new Date().toISOString();}
+      const {data,error}=await admin.from("work_program_drt_submissions").update(patch).eq("id",id).select("*").single();
+      if(error) throw error;
+      return json({success:true,submission:data});
     }
 
     if (action === "work_program_exposure_update") {
