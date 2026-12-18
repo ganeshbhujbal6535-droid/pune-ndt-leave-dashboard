@@ -165,6 +165,7 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await admin.from("work_programs")
         .select("id,program_number,program_date,activity,source_activity_ci,equipment_serial_number,status,work_program_operators!inner(employee_id),work_program_film_lines(id,work_program_id,customer_id,film_size,planned_quantity,customers(customer_name),submission:work_program_actual_submissions(id,actual_quantity,status,submitted_at,owner_remarks))")
         .eq("work_program_operators.employee_id", emp.id)
+        .or("status.is.null,status.neq.Approved")
         .order("program_date", { ascending: false }).limit(100);
       if (error) throw error;
       return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name }, programs: data || [] });
