@@ -174,7 +174,7 @@ Deno.serve(async (req: Request) => {
         const lines = program.work_program_film_lines || [];
         return lines.length === 0 || lines.some((line: any) => line.submission?.status !== "Approved");
       });
-      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.employee.full_name }, programs: visiblePrograms });
+      return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name }, programs: visiblePrograms });
     }
 
     if (action === "employee_work_program_actual_save") {
