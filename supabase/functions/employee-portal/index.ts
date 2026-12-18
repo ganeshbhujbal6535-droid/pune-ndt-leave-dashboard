@@ -123,6 +123,22 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name }, programs: data || [] });
     }
 
+    if (action === "employee_work_program_actual_save") {
+      const programId=text(body.work_program_id,"RT Program",60),lineId=text(body.film_line_id,"Film Line",60);
+      const quantity=Number(body.actual_quantity);
+      if(!Number.isSafeInteger(quantity)||quantity<0||quantity>1000000)throw new Error("Actual Exposed Qty must be a whole number from 0 to 1,000,000.");
+      const {data:assigned,error:assignedErr}=await admin.from("work_program_operators").select("id").eq("work_program_id",programId).eq("employee_id",emp.id).maybeSingle();
+      if(assignedErr)throw assignedErr;if(!assigned)throw new Error("हा RT Work Program तुम्हाला assign केलेला नाही.");
+      const {data:line,error:lineErr}=await admin.from("work_program_film_lines").select("id,work_program_id,planned_quantity").eq("id",lineId).eq("work_program_id",programId).maybeSingle();
+      if(lineErr)throw lineErr;if(!line)throw new Error("Selected Company / Film Size does not belong to your assigned program.");
+      if(quantity>Number(line.planned_quantity))throw new Error("Actual Exposed Qty planned quantity पेक्षा जास्त असू शकत नाही.");
+      const {data:prior,error:priorErr}=await admin.from("work_program_actual_submissions").select("id,status").eq("film_line_id",lineId).maybeSingle();
+      if(priorErr)throw priorErr;if(prior?.status==="Approved")throw new Error("Owner-approved Actual Qty locked आहे; Owner शी संपर्क करा.");
+      const payload={work_program_id:programId,film_line_id:lineId,submitted_by_employee_id:emp.id,actual_quantity:quantity,status:"Pending",submitted_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+      const {data:saved,error:saveErr}=await admin.from("work_program_actual_submissions").upsert(payload,{onConflict:"film_line_id"}).select("id,work_program_id,film_line_id,actual_quantity,status,submitted_at").single();
+      if(saveErr)throw saveErr;return json({success:true,submission:saved});
+    }
+
     if (action === "employee_actual_save") {
       const jobId = text(body.job_id, "RT Job", 60);
       const quantity = Number(body.actual_quantity);
