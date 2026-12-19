@@ -2103,7 +2103,15 @@ Deno.serve(async (req: Request) => {
         if(programIncentiveError) throw programIncentiveError;
         if(programForIncentive){
           const mode=String(programForIncentive.operator_mode||"Single");
-          const teamSize=mode==="DRT"?3:mode==="Team"?2:1;
+          let teamSize=1;
+          if(mode==="DRT"){
+            teamSize=3;
+          }else if(mode==="Team"){
+            const {count:operatorCount,error:operatorCountError}=await admin.from("work_program_operators")
+              .select("id",{count:"exact",head:true}).eq("work_program_id",submission.work_program_id);
+            if(operatorCountError) throw operatorCountError;
+            teamSize=Math.max(2,Number(operatorCount||2));
+          }
           const incentiveDate=programForIncentive.program_date;
           const jobReference=String(programForIncentive.program_number||submission.work_program_id)+" | FilmLine "+submission.film_line_id;
           const sourceKey=submission.submitted_by_employee_id+"|"+incentiveDate+"|"+jobReference.trim().toLowerCase().replace(/\s+/g," ");
