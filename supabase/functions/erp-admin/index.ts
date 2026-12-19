@@ -2095,6 +2095,45 @@ Deno.serve(async (req: Request) => {
       if(decision==="Approve"){
         const {error:lineUpdateError}=await admin.from("work_program_film_lines").update({exposed_quantity:qty,updated_at:now}).eq("id",line.id);
         if(lineUpdateError) throw lineUpdateError;
+
+        // Auto-create an Incentive Draft from the Owner-approved RT actual quantity.
+        // Draft remains pending Owner incentive approval before payroll eligibility.
+        const {data:programForIncentive,error:programIncentiveError}=await admin.from("work_programs")
+          .select("program_number,program_date,operator_mode").eq("id",submission.work_program_id).maybeSingle();
+        if(programIncentiveError) throw programIncentiveError;
+        if(programForIncentive){
+          const mode=String(programForIncentive.operator_mode||"Single");
+          const teamSize=mode==="DRT"?3:mode==="Team"?2:1;
+          const incentiveDate=programForIncentive.program_date;
+          const jobReference=String(programForIncentive.program_number||submission.work_program_id)+" | FilmLine "+submission.film_line_id;
+          const sourceKey=submission.submitted_by_employee_id+"|"+incentiveDate+"|"+jobReference.trim().toLowerCase().replace(/\s+/g," ");
+          const {data:existingIncentive,error:existingIncentiveError}=await admin.from("incentive_entries")
+            .select("id,approval_status").eq("source_key",sourceKey).maybeSingle();
+          if(existingIncentiveError) throw existingIncentiveError;
+          if(!existingIncentive){
+            const {data:globalRule,error:globalRuleError}=await admin.from("incentive_rules")
+              .select("*").is("employee_id",null).eq("team_size",teamSize).eq("is_active",true)
+              .lte("effective_from",incentiveDate)
+              .or("effective_to.is.null,effective_to.gte."+incentiveDate)
+              .order("effective_from",{ascending:false}).limit(1).maybeSingle();
+            if(globalRuleError) throw globalRuleError;
+            const targetFilms=Number(globalRule?.target_films??globalRule?.free_film_threshold??(teamSize===2?60:0));
+            const rate=Number(globalRule?.rate_per_film_per_person??(teamSize===2?7:10));
+            const eligibleFilms=Math.max(0,qty-targetFilms);
+            const incentiveAmount=eligibleFilms*rate;
+            const {error:incentiveInsertError}=await admin.from("incentive_entries").insert({
+              employee_id:submission.submitted_by_employee_id,incentive_date:incentiveDate,team_size:teamSize,
+              film_quantity:qty,eligible_film_quantity:eligibleFilms,rate_per_film:rate,incentive_amount:incentiveAmount,
+              approval_status:"Draft",remarks:"Auto-generated from Owner-approved RT Work Program "+jobReference,
+              incentive_rule_id:globalRule?.id??null,target_films:targetFilms,threshold_films:targetFilms,
+              calculation_details:{source:"work_program_actual_approval",work_program_id:submission.work_program_id,
+                film_line_id:submission.film_line_id,program_number:programForIncentive.program_number,
+                actual_quantity:qty,team_size:teamSize,target_films:targetFilms,eligible_films:eligibleFilms,rate_per_film:rate},
+              source_key:sourceKey
+            });
+            if(incentiveInsertError) throw incentiveInsertError;
+          }
+        }
       }
       return json({success:true,submission:data});
     }
