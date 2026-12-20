@@ -160,33 +160,7 @@ function PayrollWorkspace({client}){
 
  async function approve(){if(!period||!entries.length)return;try{await call("payroll_approve",{month});setNotice("Payroll Approved. Advance Recovery Ledger अपडेट झाली आणि Payslip Numbers तयार झाले.");await loadRegister();await loadAdvances();}catch(e){setNotice("Payroll मंजूर झाले नाही: "+e.message);}}
  return <div style={{display:"grid",gap:16}}>
-  <section className="panel"><h2 style={{margin:"0 0 5px"}}>Payroll & Payslip Register</h2><p className="muted" style={{margin:0}}>Owner-approved Attendance, Approved OT आणि Approved Incentive वर आधारित वेतन गणना. Payroll Database मध्ये सेव्ह होते.</p><h3 style={{margin:"14px 0 5px"}}>Monthly Payroll Register</h3>{period?.status==="Approved"&&<p role="status" style={{padding:12,border:"1px solid var(--border,#ddd)",borderRadius:8}}>हा Live Preview सध्याच्या Approved Attendance / OT / Incentive वरून नव्याने गणना करतो. खालील Monthly Payroll Register मध्ये Owner-approved जतन केलेली रक्कम दिसते. दोन्ही रकमा वेगळ्या असू शकतात. Approved Payroll बदलण्यासाठी सध्या Draft Save बंद आहे.</p>}
-   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginTop:16}}>
-    <label>Salary Month<input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
-    <label>Employee<select style={field} value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.employee_id} value={e.employee_id}>{e.employee_id} — {e.employee_name}</option>)}</select></label>
-    {input("Payable Days",payable,setPayable,"1")}
-    {input("Basic Salary (₹)",basic,setBasic)}
-    {input("Monthly Allowance (₹)",allowance,setAllowance)}
-    {input("Food Allowance Per Day (₹)",foodRate,setFoodRate)}
-    {input("OT Rate per Hour (₹)",otRate,setOtRate)}
-    {input("Advance Recovery (₹)",advance,setAdvance)}
-    {input("PF Deduction (₹)",pf,setPf)}
-    {input("ESI Deduction (₹)",esi,setEsi)}
-    {input("Professional Tax (₹)",pt,setPt)}
-    {input("TDS Deduction (₹)",tds,setTds)}
-    {input("Other Deductions (₹)",deduction,setDeduction)}
-   </div>
-   {loading&&<p>कर्मचारी यादी लोड होत आहे...</p>}
-   {preview&&<div style={{marginTop:16}}><p className="muted">Approved Attendance नोंदी: {preview.attendance_records} | Paid Days: {paid} | Food Allowance Days (Full + Half Day): {foodDays} | Approved OT: {otHours.toFixed(2)} तास | Approved Incentive: {money(inc)} | Weekly Off Allowance: {money(weeklyOffAmount)}</p>
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10}}>
-     {[["Earned Salary",earned],["Weekly Off Allowance",weeklyOffAmount],["Approved OT",overtime],["Approved Incentive",inc],["Gross Earnings",gross],["Total Deductions",totalDed],["Net Pay",net]].map(([k,v])=><div className="stat" key={k}><small>{k}</small><b>{money(v)}</b></div>)}
-    </div>
-   </div>}
-   <p className="muted">Paid Days: Present = 1, Half Day = 0.5. Payroll मध्ये दिवस मोजण्यासाठी Attendance Register मधून Owner Approval आवश्यक आहे. OT आणि Incentive फक्त Approved नोंदींमधून घेतले जातात. Statutory deductions सध्या Owner ने तपासून manual भरायच्या आहेत.</p>
-   <button onClick={save} disabled={loading||saving||!preview||!employee||!(salary+foodAmount)||period?.status==="Approved"}>{saving?"Saving...":"Save Payroll Register Entry"}</button>
-   {notice&&<p role="status">{notice}</p>}
-  </section>
-  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Monthly Payroll Register — {month}</h3><p className="muted">सर्व कर्मचारी नोंदी सेव्ह झाल्यावर Owner Approval द्या.</p></div><span className="pill">{entries.length} Employees</span><button className="secondary" onClick={loadRegister}>Refresh</button></div>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Monthly Payroll Register</h3><label style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:8}}>Salary Month<input style={{...field,width:180}} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><p className="muted">Owner-approved Payroll entries, payslip print आणि month-wise register.</p></div><span className="pill">{entries.length} Employees</span><button className="secondary" onClick={loadRegister}>Refresh</button></div>
    {period&&<p><b>Period Status:</b> {period.status}</p>}
    {entries.length===0?<p className="muted">या महिन्याचे Payroll entries अजून सेव्ह नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:900}}><thead><tr>{["Employee","Payslip No.","Paid Days","OT Hours","Incentive","Gross","Deductions","Net Pay","Payment","Print"].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{entries.map(x=>{const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;return <tr key={x.id}>{[emp?.employee_code+" — "+(emp?.full_name||""),x.payslip_number||"Pending Approval",x.paid_days,x.overtime_hours,money(x.incentive_amount),money(x.gross_amount),money(Number(x.advance_recovery)+Number(x.pf_deduction)+Number(x.esi_deduction)+Number(x.professional_tax)+Number(x.tds_deduction)+Number(x.other_deductions)),money(x.net_amount),x.payment_status].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}<td><button className="secondary" disabled={period?.status!=="Approved"} onClick={()=>printPayslip(x)}>Print</button></td></tr>})}</tbody></table></div>}
    {period?.status==="Draft"&&entries.length>0&&<button onClick={approve} style={{marginTop:14}}>Approve Monthly Payroll & Generate Payslip Numbers</button>}
