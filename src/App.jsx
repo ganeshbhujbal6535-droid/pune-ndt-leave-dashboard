@@ -897,7 +897,8 @@ function InstrumentsCalibrationWorkspace({client}){
  {notice&&<p role="status">{notice}</p>}<button className="secondary" onClick={load} disabled={loading}>Refresh</button></div>;
 }
 
-\nexport default function App(){
+
+export default function App(){
  const [active,setActive]=useState("dashboard"),[session,setSession]=useState(null),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[search,setSearch]=useState(""),[menu,setMenu]=useState(false);
  const [loginPhoto,setLoginPhoto]=useState(""),[cameraOpen,setCameraOpen]=useState(false);const videoRef=useRef(null),streamRef=useRef(null);const employeePortal=new URLSearchParams(window.location.search).get("portal")==="employee";
  async function openLoginCamera(){try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});streamRef.current=s;setCameraOpen(true);setTimeout(()=>{if(videoRef.current){videoRef.current.srcObject=s;videoRef.current.play().catch(()=>{});}},80);}catch(e){setMessage("Camera permission द्या: "+e.message);}}
