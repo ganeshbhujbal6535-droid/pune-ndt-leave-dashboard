@@ -986,6 +986,7 @@ Deno.serve(async (req: Request) => {
         payroll_period_id: period.id, employee_id: employee.id, fixed_salary: basicSalary + monthlyAllowance,
         basic_salary: basicSalary, monthly_allowance: monthlyAllowance, food_allowance_rate: foodAllowanceRate,
         food_allowance_days: foodDays, food_allowance_amount: foodAllowanceAmount,
+        weekly_off_lumpsum_amount: weeklyOffLumpsumAmount,
         payable_days: payableDays, paid_days: paidDays, overtime_hours: approvedOtHours,
         overtime_rate: overtimeRate, incentive_amount: approvedIncentive, advance_recovery: advanceRecovery,
         pf_deduction: pf, esi_deduction: esi, professional_tax: pt, tds_deduction: tds,
@@ -996,7 +997,7 @@ Deno.serve(async (req: Request) => {
       if (saveError) throw saveError;
       return json({ success: true, period, entry: saved, calculation: {
         earned_salary: earnedSalary, earned_basic: earnedBasic, earned_allowance: earnedAllowance,
-        food_allowance_amount: foodAllowanceAmount, overtime_amount: overtimeAmount, incentive_amount: approvedIncentive,
+        food_allowance_amount: foodAllowanceAmount, weekly_off_lumpsum_amount: weeklyOffLumpsumAmount, overtime_amount: overtimeAmount, incentive_amount: approvedIncentive,
         gross_amount: grossAmount, total_deductions: deductions, net_amount: netAmount,
       } }, 201);
     }
