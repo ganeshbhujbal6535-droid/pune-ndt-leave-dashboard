@@ -55,6 +55,18 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, employee: { employee_code: emp.employee_code, full_name: emp.full_name, mobile: phone } });
     }
 
+    if (auth.user.id === ownerId && action === "owner_login_photo_list") {
+      const { data: captures, error } = await admin.from("employee_login_photo_captures")
+        .select("id,employee_id,storage_path,captured_at,employees(employee_code,full_name)")
+        .order("captured_at", { ascending: false }).limit(200);
+      if (error) throw error;
+      const entries = await Promise.all((captures || []).map(async (row: any) => {
+        const { data: signed, error: signedErr } = await admin.storage.from("employee-login-photos").createSignedUrl(row.storage_path, 300);
+        if (signedErr) throw signedErr;
+        return { id: row.id, employee_code: row.employees?.employee_code, full_name: row.employees?.full_name, captured_at: row.captured_at, photo_url: signed.signedUrl };
+      }));
+      return json({ success: true, captures: entries });
+    }
     if (auth.user.id === ownerId && action === "owner_actuals_list") {
       const { data, error } = await admin.from("rt_job_actuals")
         .select("id,job_id,employee_id,actual_date,actual_quantity,remarks,status,approved_at,employees(employee_code,full_name),rt_jobs(job_number,project_name,customers(customer_name))")
@@ -82,6 +94,21 @@ Deno.serve(async (req: Request) => {
     if (empErr) throw empErr;
     if (!emp || !emp.is_active) return json({ success: false, error: "Employee account is inactive or not linked." }, 403);
 
+
+    if (action === "employee_login_photo_save") {
+      const photo = text(body.photo_base64, "Photo", 5_000_000);
+      if (!photo.startsWith("data:image/jpeg;base64,")) throw new Error("Captured photo must be JPEG.");
+      const base64 = photo.slice("data:image/jpeg;base64,".length);
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const path = emp.id + "/" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg";
+      const { error: uploadErr } = await admin.storage.from("employee-login-photos").upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+      if (uploadErr) throw uploadErr;
+      const { error: insertErr } = await admin.from("employee_login_photo_captures").insert({ employee_id: emp.id, auth_user_id: auth.user.id, storage_path: path });
+      if (insertErr) { await admin.storage.from("employee-login-photos").remove([path]); throw insertErr; }
+      return json({ success: true });
+    }
 
     const todayDate = new Date().toISOString().slice(0,10);
     if (action === "employee_attendance_state") {
