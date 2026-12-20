@@ -597,7 +597,7 @@ Deno.serve(async (req: Request) => {
           .order("effective_from", { ascending: false }).limit(1).maybeSingle();
         if (globalRuleError) throw globalRuleError;
         let eligibleFilms = 0;
-        let rate = Number(globalRule?.rate_per_film_per_person ?? (teamSize === 2 ? 7 : 10));
+        let rate = Number(globalRule?.rate_per_film_per_person ?? (teamSize === 2 ? 7 : teamSize === 3 ? 1.5 : 10));
         let amount = 0;
         let targetBonusAmount = 0, slabBonusAmount = 0, specialBonusAmount = 0;
         let targetFilms = 0, previousPeriodFilms = 0, cumulativeFilms = filmQuantity;
@@ -605,10 +605,10 @@ Deno.serve(async (req: Request) => {
         let details: any = {
           rule_type: employeeRule ? "employee_specific" : "existing_global_rule",
           rule_name: employeeRule?.rule_name ?? globalRule?.rule_name ?? "Default existing rule",
-          threshold: Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0)),
+          threshold: Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : teamSize === 3 ? 300 : 0)),
         };
         if (!employeeRule) {
-          targetFilms = Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : 0));
+          targetFilms = Number(globalRule?.target_films ?? globalRule?.free_film_threshold ?? (teamSize === 2 ? 60 : teamSize === 3 ? 300 : 0));
           eligibleFilms = Math.max(0, filmQuantity - targetFilms);
           amount = eligibleFilms * rate;
         } else {
