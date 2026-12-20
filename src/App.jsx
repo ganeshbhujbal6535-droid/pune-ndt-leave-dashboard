@@ -389,7 +389,16 @@ function WorkProgramWorkspace({client}){
 }
 @media(min-width:701px){.wp-create-panel form>div:first-child{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));}
 .wp-create-panel .wp-film-line{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));}}
-`}</style>\n\n <section className="panel wp-create-panel"><div className="wp-section-heading"><div><p className="wp-kicker">PLANNING & ASSIGNMENT</p><h2 style={{marginTop:0}}>RT Work Program</h2><p className="muted">Create a Radiography Testing Plan and assign one or more operators.</p></div><span className="wp-step">01 · CREATE</span></div><p className="muted">Radiography Testing Plan · Operator Assignment · Actual Exposed Qty · Print/PDF</p><form onSubmit={save} style={{display:"grid",gap:12}}>
+`} .wp-create-panel .wp-operator-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))!important;width:100%;max-width:100%;min-width:0;}
+.wp-create-panel .wp-operator-option{white-space:normal!important;align-items:flex-start!important;overflow-wrap:anywhere;min-width:0;width:100%;}
+.wp-create-panel .wp-operator-option input[type="checkbox"]{width:18px!important;min-width:18px!important;max-width:18px!important;flex:0 0 18px;margin-top:3px;}
+.wp-create-panel .wp-operator-option span{white-space:normal!important;overflow-wrap:anywhere;word-break:normal;min-width:0;flex:1;}
+.wp-create-panel form>div[style*="grid-template-columns"]{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))!important;width:100%;max-width:100%;}
+.wp-create-panel .wp-film-line{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))!important;width:100%;max-width:100%;}
+@media(max-width:900px){.wp-create-panel .wp-operator-list{grid-template-columns:minmax(0,1fr)!important;}.wp-create-panel .wp-film-line{grid-template-columns:minmax(0,1fr)!important;}}
+</style>
+
+ <section className="panel wp-create-panel"><div className="wp-section-heading"><div><p className="wp-kicker">PLANNING & ASSIGNMENT</p><h2 style={{marginTop:0}}>RT Work Program</h2><p className="muted">Create a Radiography Testing Plan and assign one or more operators.</p></div><span className="wp-step">01 · CREATE</span></div><p className="muted">Radiography Testing Plan · Operator Assignment · Actual Exposed Qty · Print/PDF</p><form onSubmit={save} style={{display:"grid",gap:12}}>
   <label>Operator Mode<select value={form.operator_mode} onChange={e=>setForm(p=>({...p,operator_mode:e.target.value,operators:[]}))}><option>Single</option><option>Team</option><option>DRT</option></select></label>
  {form.operator_mode==="DRT"?<>
   <div><b>Operator Name(s)</b><div className="wp-operator-list" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,220px),1fr))",gap:10,marginTop:8}}>{employees.map(e=><label className="wp-operator-option" key={e.employee_id} style={{display:"flex",gap:6,alignItems:"center",whiteSpace:"nowrap",minWidth:0}}><input type="checkbox" checked={form.operators.includes(e.employee_id)} onChange={()=>toggleOperator(e.employee_id)}/><span style={{whiteSpace:"nowrap"}}>{e.employee_id} — {e.employee_name}</span></label>)}</div></div>
