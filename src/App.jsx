@@ -183,7 +183,7 @@ function PayrollWorkspace({client}){
     </div>
    </div>}
    <p className="muted">Paid Days: Present = 1, Half Day = 0.5. Payroll मध्ये दिवस मोजण्यासाठी Attendance Register मधून Owner Approval आवश्यक आहे. OT आणि Incentive फक्त Approved नोंदींमधून घेतले जातात. Statutory deductions सध्या Owner ने तपासून manual भरायच्या आहेत.</p>
-   <button onClick={save} disabled={loading||saving||!preview||!employee||!(salary+foodAmount)||period?.status==="Approved"}>{saving?"Saving...":"Save Employee Payroll Draft"}</button>
+   <button onClick={save} disabled={loading||saving||!preview||!employee||!(salary+foodAmount)||period?.status==="Approved"}>{saving?"Saving...":"Save Payroll Register Entry"}</button>
    {notice&&<p role="status">{notice}</p>}
   </section>
   <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Monthly Payroll Register — {month}</h3><p className="muted">सर्व कर्मचारी नोंदी सेव्ह झाल्यावर Owner Approval द्या.</p></div><span className="pill">{entries.length} Employees</span><button className="secondary" onClick={loadRegister}>Refresh</button></div>
