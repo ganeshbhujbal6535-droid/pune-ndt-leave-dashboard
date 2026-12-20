@@ -18,8 +18,7 @@ const items=[
 
 ["workprogram","RT Work Program","Operations",ClipboardList,"Implemented"],
 ["stock","Stock Management","Operations",Package,"Implemented"],
-["jobcost","RT Job Costing & Profitability","Operations",BadgeIndianRupee,"Implemented"],
-["inventory","Inventory & Equipment","Operations",Package,"Preview"],
+["inventory","Instruments & Calibration","Operations",Package,"Preview"],
 ["settings","Settings & Access","Administration",Settings,"Preview"]
 ];
 const url=import.meta.env.VITE_SUPABASE_URL, key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -175,7 +174,7 @@ function PayrollWorkspace({client}){
 
  async function approve(){if(!period||!entries.length)return;try{await call("payroll_approve",{month});setNotice("Payroll Approved. Advance Recovery Ledger अपडेट झाली आणि Payslip Numbers तयार झाले.");await loadRegister();await loadAdvances();}catch(e){setNotice("Payroll मंजूर झाले नाही: "+e.message);}}
  return <div style={{display:"grid",gap:16}}>
-  <section className="panel"><h2 style={{margin:"0 0 5px"}}>Payroll & Payslip Register</h2><p className="muted" style={{margin:0}}>Owner-approved Attendance, Approved OT आणि Approved Incentive वर आधारित वेतन गणना. Payroll Database मध्ये सेव्ह होते.</p><h3 style={{margin:"14px 0 5px"}}>Employee Payroll Draft — Live Preview</h3>{period?.status==="Approved"&&<p role="status" style={{padding:12,border:"1px solid var(--border,#ddd)",borderRadius:8}}>हा Live Preview सध्याच्या Approved Attendance / OT / Incentive वरून नव्याने गणना करतो. खालील Monthly Payroll Register मध्ये Owner-approved जतन केलेली रक्कम दिसते. दोन्ही रकमा वेगळ्या असू शकतात. Approved Payroll बदलण्यासाठी सध्या Draft Save बंद आहे.</p>}
+  <section className="panel"><h2 style={{margin:"0 0 5px"}}>Payroll & Payslip Register</h2><p className="muted" style={{margin:0}}>Owner-approved Attendance, Approved OT आणि Approved Incentive वर आधारित वेतन गणना. Payroll Database मध्ये सेव्ह होते.</p><h3 style={{margin:"14px 0 5px"}}>Monthly Payroll Register</h3>{period?.status==="Approved"&&<p role="status" style={{padding:12,border:"1px solid var(--border,#ddd)",borderRadius:8}}>हा Live Preview सध्याच्या Approved Attendance / OT / Incentive वरून नव्याने गणना करतो. खालील Monthly Payroll Register मध्ये Owner-approved जतन केलेली रक्कम दिसते. दोन्ही रकमा वेगळ्या असू शकतात. Approved Payroll बदलण्यासाठी सध्या Draft Save बंद आहे.</p>}
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginTop:16}}>
     <label>Salary Month<input style={field} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>
     <label>Employee<select style={field} value={employee} onChange={e=>setEmployee(e.target.value)}>{employees.map(e=><option key={e.employee_id} value={e.employee_id}>{e.employee_id} — {e.employee_name}</option>)}</select></label>
@@ -237,7 +236,7 @@ function PayrollWorkspace({client}){
     <div style={{display:"flex",alignItems:"end"}}><button type="submit" disabled={advanceSaving||!employees.length}>{advanceSaving?"Saving...":"Save Employee Advance"}</button></div>
    </form>
   </section>
-  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Employee Advance Outstanding</h3><p className="muted">Payroll Approval वेळी FIFO पद्धतीने approved advances मधून recovery होईल.</p></div><button className="secondary" onClick={loadAdvances}>Refresh</button></div>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Employee Advance Status</h3><p className="muted">Payroll Approval वेळी FIFO पद्धतीने approved advances मधून recovery होईल.</p></div><button className="secondary" onClick={loadAdvances}>Refresh</button></div>
    {advances.length===0?<p className="muted">Advance नोंदी उपलब्ध नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:700}}><thead><tr>{["Date","Employee","Purpose","Advance","Recovered","Outstanding","Status"].map(h=><th key={h} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{h}</th>)}</tr></thead><tbody>{advances.map(a=>{const emp=Array.isArray(a.employees)?a.employees[0]:a.employees;return <tr key={a.id}>{[a.advance_date,emp?.employee_code+" — "+(emp?.full_name||""),a.purpose||"—","₹"+Number(a.amount).toLocaleString("en-IN"),"₹"+Number(a.recovered_amount).toLocaleString("en-IN"),"₹"+(Number(a.amount)-Number(a.recovered_amount)).toLocaleString("en-IN"),a.status].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}</tr>})}</tbody></table></div>}
   </section>
   <section className="panel"><h3 style={{marginTop:0}}>Advance Recovery Ledger</h3><p className="muted">प्रत्येक Payroll Approval नंतर Advance निहाय प्रत्यक्ष recovery नोंद.</p>
