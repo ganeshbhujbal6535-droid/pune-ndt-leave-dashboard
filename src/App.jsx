@@ -188,8 +188,7 @@ function PayrollWorkspace({client}){
  @media print{body{margin:10mm}@page{size:A4 portrait;margin:8mm}}
  </style></head><body>
  <h1>PUNE NDT SERVICES</h1><h2>Salary Payslip — ${esc(formattedMonth)}</h2>
- <div class="meta"><div><b>Employee Name:</b> ${esc(emp?.full_name)}<br><b>Employee Code:</b> ${esc(emp?.employee_code)}<br><b>Designation:</b> ${esc(emp?.designation||x.designation||"—")}<br><b>Pay Period:</b> ${esc(formattedMonth)}</div><div><b>Payslip No:</b> ${esc(slip)}</div></div>
- <table class="attendance"><tr>${attendance.map(([k,v])=>`<td><b>${esc(k)}</b><br>${esc(Number(v||0).toFixed(2))} Days</td>`).join("")}</tr></table>
+ <div class="meta"><div><b>Employee Name:</b> ${esc(emp?.full_name)}<br><b>Employee Code:</b> ${esc(emp?.employee_code)}<br><b>Designation:</b> ${esc(emp?.designation||x.designation||"—")}<br><b>Pay Period:</b> ${esc(formattedMonth)}</div><div><b>Payslip No:</b> ${esc(slip)}<br><b>Working Days:</b> ${esc(Number(payable||0).toFixed(2))}<br><b>Present Days:</b> ${esc(Number(present||0).toFixed(2))}<br><b>W/Off Days:</b> ${esc(Number(weeklyOff||0).toFixed(2))}</div></div>
  <table class="pay"><thead><tr><th style="width:31%">Earnings</th><th style="width:19%">Amount</th><th style="width:31%">Deductions</th><th style="width:19%">Amount</th></tr></thead><tbody>
  ${paired.map(({e,d})=>`<tr><td>${esc(e?.[0]||"")}</td><td class="amount">${e?moneyCell(e[1]):""}</td><td>${esc(d?.[0]||"")}</td><td class="amount">${d?moneyCell(d[1]):""}</td></tr>`).join("")}
  <tr class="total"><td>Total Earnings</td><td class="amount">${moneyCell(totalEarnings)}</td><td>Total Deductions</td><td class="amount">${moneyCell(totalDeductions)}</td></tr>
