@@ -95,6 +95,23 @@ Deno.serve(async (req: Request) => {
     if (!emp || !emp.is_active) return json({ success: false, error: "Employee account is inactive or not linked." }, 403);
 
 
+    if (action === "employee_attendance_photo_save") {
+      const photo = text(body.photo_base64, "Photo", 5_000_000);
+      const phase = text(body.attendance_phase, "Attendance phase", 8);
+      if (phase !== "IN" && phase !== "OUT") throw new Error("Attendance phase must be IN or OUT.");
+      if (!photo.startsWith("data:image/jpeg;base64,")) throw new Error("Captured photo must be JPEG.");
+      const base64 = photo.slice("data:image/jpeg;base64,".length);
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const path = emp.id + "/attendance-" + phase + "-" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg";
+      const { error: uploadErr } = await admin.storage.from("employee-login-photos").upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+      if (uploadErr) throw uploadErr;
+      const { error: insertErr } = await admin.from("employee_login_photo_captures").insert({ employee_id: emp.id, auth_user_id: auth.user.id, storage_path: path });
+      if (insertErr) { await admin.storage.from("employee-login-photos").remove([path]); throw insertErr; }
+      return json({ success: true, attendance_phase: phase });
+    }
+
     if (action === "employee_login_photo_save") {
       const photo = text(body.photo_base64, "Photo", 5_000_000);
       if (!photo.startsWith("data:image/jpeg;base64,")) throw new Error("Captured photo must be JPEG.");
