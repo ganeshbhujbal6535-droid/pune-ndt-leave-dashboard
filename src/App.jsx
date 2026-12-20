@@ -407,9 +407,9 @@ function WorkProgramWorkspace({client}){
   {lines.map((x,i)=><div key={i} className="wp-film-line" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,210px),1fr))",gap:12,border:"1px solid var(--border,#ddd)",padding:12,borderRadius:8,alignItems:"end",minWidth:0,boxSizing:"border-box"}}>
    <label>Company<select required value={x.customer_name} onChange={e=>setLine(i,"customer_name",e.target.value)}><option value="">Select Company</option>{customers.map(c=><option key={c.id} value={c.customer_name}>{c.customer_name}</option>)}</select></label>
    <label>Film Size<input required value={x.film_size} onChange={e=>setLine(i,"film_size",e.target.value)}/></label>
-   <label>Plant Qty (Weld Joints)<input type="number" min="1" required value={x.plant_quantity} onChange={e=>setLine(i,"plant_quantity",e.target.value)}/></label>
+   
    <label>Planned Film Qty<input type="number" min="1" required value={x.planned_quantity} onChange={e=>setLine(i,"planned_quantity",e.target.value)}/></label>
-   <label>Actual Exposed Qty<input type="number" min="0" value={x.exposed_quantity} onChange={e=>setLine(i,"exposed_quantity",e.target.value)}/></label>
+   
    {lines.length>1&&<button type="button" className="secondary" onClick={()=>setLines(p=>p.filter((_,n)=>n!==i))}>Remove</button>}
   </div>)}
   <label>Remarks<input value={form.remarks} onChange={e=>setField("remarks",e.target.value)}/></label>
