@@ -719,12 +719,13 @@ function LeaveWorkspace({client}){
 
 
 function CompanySettingsWorkspace({client}){
+ const normalizeLanguage=(value)=>{const v=String(value??"en").trim().toLowerCase();if(["mr","marathi","मराठी"].includes(v))return "mr";if(["en-mr","english + marathi","english-marathi","en + mr"].includes(v))return "en-mr";return "en";};
  const blank={company_name:"Pune NDT Services",address:"",gstin:"",pan:"",state:"Maharashtra",currency:"INR",timezone:"Asia/Kolkata",financial_year_start_month:"4",default_gst_rate:"18",default_tds_rate:"0",attendance_ot_threshold_minutes:"720",language:"en"};
  const [form,setForm]=useState(blank),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
  async function call(action,extra={}){const {data,error}=await client.functions.invoke("erp-admin",{body:{action,...extra}});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Request failed");return data;}
- useEffect(()=>{(async()=>{try{const d=await call("company_get");if(d.settings)setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,d.settings[k]??blank[k]])));}catch(e){setNotice("Company Settings लोड झाले नाही: "+e.message);}finally{setLoading(false);}})();},[client]);
+ useEffect(()=>{(async()=>{try{const d=await call("company_get");if(d.settings)setForm(Object.fromEntries(Object.keys(blank).map(k=>[k,k==="language"?normalizeLanguage(d.settings[k]??blank[k]):d.settings[k]??blank[k]])));}catch(e){setNotice("Company Settings लोड झाले नाही: "+e.message);}finally{setLoading(false);}})();},[client]);
  function change(k,v){setForm(p=>({...p,[k]:v}));}
- async function save(e){e.preventDefault();setSaving(true);setNotice("");try{const d=await call("company_save",form);setForm(p=>({...p,...d.settings}));setNotice("Company Settings सेव्ह झाल्या.");}catch(e){setNotice("Settings सेव्ह झाल्या नाहीत: "+e.message);}finally{setSaving(false);}}
+ async function save(e){e.preventDefault();setSaving(true);setNotice("");try{const d=await call("company_save",{...form,language:normalizeLanguage(form.language)});setForm(p=>({...p,...d.settings}));setNotice("Company Settings सेव्ह झाल्या.");}catch(e){setNotice("Settings सेव्ह झाल्या नाहीत: "+e.message);}finally{setSaving(false);}}
  const field={padding:"10px 12px",border:"1px solid var(--border,#d8dee8)",borderRadius:9,width:"100%",font:"inherit",background:"var(--surface,#fff)",color:"inherit"};
  return <section className="panel"><h2 style={{marginTop:0}}>Company Profile & ERP Configuration</h2><p className="muted">कंपनीची माहिती, कर दर, आर्थिक वर्ष आणि स्थानिक वेळ सेट करा.</p>{loading?<p>Settings लोड होत आहेत...</p>:<form onSubmit={save} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
  <label>Company Name<input style={field} required value={form.company_name} onChange={e=>change("company_name",e.target.value)}/></label>
