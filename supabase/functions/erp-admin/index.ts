@@ -84,6 +84,28 @@ Deno.serve(async (req: Request) => {
     if (action === "health") {
       return json({ success: true, service: "erp-admin", ownerAuthenticated: true });
     }
+
+    if (action === "weekly_off_lumpsum_list") {
+      const { data, error } = await admin.from("weekly_off_category_lumpsum_config")
+        .select("*").order("category");
+      if (error) throw error;
+      return json({ success: true, configurations: data ?? [] });
+    }
+
+    if (action === "weekly_off_lumpsum_save") {
+      const category = requiredText(body.category, "Employee category", 100);
+      const amount = Number(body.lumpsum_amount);
+      if (!Number.isFinite(amount) || amount < 0 || amount > 100000000) {
+        throw new Error("Lumpsum amount must be a valid non-negative amount.");
+      }
+      const { data, error } = await admin.from("weekly_off_category_lumpsum_config")
+        .upsert({ category, lumpsum_amount: amount, is_active: body.is_active !== false,
+          updated_by: authData.user.id, updated_at: new Date().toISOString() }, { onConflict: "category" })
+        .select("*").single();
+      if (error) throw error;
+      return json({ success: true, configuration: data });
+    }
+
     if (["rt_report_list", "rt_report_save", "rt_report_review_update", "rt_report_next_number", "invoice_save", "invoice_issue", "invoice_next_number"].includes(action)) {
       throw new Error("RT report preparation and tax invoice creation are handled in external platforms. Historical records remain available for read-only management reporting; use Invoice Tracking for manual external invoice records.");
     }
@@ -877,7 +899,7 @@ Deno.serve(async (req: Request) => {
 
       const employeeCode = requiredText(body.employee_id, "Employee ID", 30);
       const { data: employee, error: employeeError } = await admin.from("employees")
-        .select("id,employee_code,full_name,fixed_monthly_salary,basic_salary,monthly_allowance,food_allowance_per_day,is_active")
+        .select("id,employee_code,full_name,designation,fixed_monthly_salary,basic_salary,monthly_allowance,food_allowance_per_day,is_active")
         .eq("employee_code", employeeCode).eq("is_active", true).maybeSingle();
       if (employeeError) throw employeeError;
       if (!employee) throw new Error("Active employee not found.");
@@ -902,12 +924,20 @@ Deno.serve(async (req: Request) => {
         .gte("incentive_date", startDate).lte("incentive_date", endDate);
       if (incentiveError) throw incentiveError;
       const approvedIncentive = (incentives ?? []).reduce((sum, row) => sum + Number(row.incentive_amount || 0), 0);
+      const weeklyOffDays = (attendance ?? []).reduce((sum, row) =>
+        sum + (row.attendance_status === "Weekly Off" ? 1 : 0), 0);
+      const { data: weeklyOffConfig, error: weeklyOffConfigError } = await admin.from("weekly_off_category_lumpsum_config")
+        .select("lumpsum_amount").eq("category", employee.designation || "Uncategorized").eq("is_active", true).maybeSingle();
+      if (weeklyOffConfigError) throw weeklyOffConfigError;
+      const weeklyOffLumpsumRate = Number(weeklyOffConfig?.lumpsum_amount || 0);
+      const weeklyOffLumpsumAmount = weeklyOffDays * weeklyOffLumpsumRate;
 
       if (action === "payroll_preview") {
         return json({ success: true, employee: { employee_id: employee.employee_code, employee_name: employee.full_name },
           fixed_salary: Number(employee.fixed_monthly_salary || 0), basic_salary: Number(employee.basic_salary || (Number(employee.monthly_allowance || 0) === 0 ? employee.fixed_monthly_salary : 0) || 0),
           monthly_allowance: Number(employee.monthly_allowance || 0), food_allowance_per_day: Number(employee.food_allowance_per_day || 0),
           food_allowance_days: foodAllowanceDays, paid_days: paidDays,
+          weekly_off_days: weeklyOffDays, weekly_off_lumpsum_rate: weeklyOffLumpsumRate, weekly_off_lumpsum_amount: weeklyOffLumpsumAmount,
           approved_overtime_hours: approvedOtHours, approved_incentive: approvedIncentive,
           attendance_records: (attendance ?? []).length });
       }
@@ -932,7 +962,9 @@ Deno.serve(async (req: Request) => {
       const foodAllowanceAmount = foodAllowanceRate * foodDays;
       const earnedSalary = earnedBasic + earnedAllowance;
       const overtimeAmount = approvedOtHours * overtimeRate;
-      const grossAmount = earnedSalary + foodAllowanceAmount + overtimeAmount + approvedIncentive;
+      const weeklyOffLumpsumAmount = Number(body.weekly_off_lumpsum_amount ?? 0);
+      if (!Number.isFinite(weeklyOffLumpsumAmount) || weeklyOffLumpsumAmount < 0 || weeklyOffLumpsumAmount > 100000000) throw new Error("Weekly Off Lumpsum amount is invalid.");
+      const grossAmount = earnedSalary + foodAllowanceAmount + overtimeAmount + approvedIncentive + weeklyOffLumpsumAmount;
       const deductions = advanceRecovery + pf + esi + pt + tds + other;
       const netAmount = grossAmount - deductions;
       if (netAmount < 0) throw new Error("Total deductions cannot exceed gross earnings.");
