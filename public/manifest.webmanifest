@@ -1,0 +1,19 @@
+{
+  "name": "Pune NDT Services ERP",
+  "short_name": "PNS ERP",
+  "description": "Pune NDT Services Enterprise Resource Planning",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f7fb",
+  "theme_color": "#102b46",
+  "icons": [
+    {
+      "src": "/pns-erp-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
