@@ -154,6 +154,29 @@ function PayrollWorkspace({client}){
  const input=(label,value,set,step="0.01")=><label>{label}<input style={field} type="number" min="0" step={step} value={value} onChange={e=>set(e.target.value)}/></label>;
  async function save(){if(!preview||!salary||!days){setNotice("कर्मचारी, पगार आणि Payable Days तपासा.");return;}if(paid>days){setNotice("Attendance Paid Days हे Payable Days पेक्षा जास्त आहेत. आधी Attendance तपासा.");return;}if(net<0){setNotice("एकूण कपात Gross Earnings पेक्षा जास्त असू शकत नाही.");return;}setSaving(true);setNotice("");try{const d=await call("payroll_save",{employee_id:employee,month,payable_days:days,basic_salary:basicAmount,monthly_allowance:allowanceAmount,food_allowance_rate:foodRateAmount,food_allowance_days:foodDays,weekly_off_lumpsum_amount:weeklyOffAmount,overtime_rate:num(otRate),advance_recovery:num(advance),pf_deduction:num(pf),esi_deduction:num(esi),professional_tax:num(pt),tds_deduction:num(tds),other_deductions:num(deduction)});setNotice("Payroll entry Database मध्ये सेव्ह झाली. Net Pay: "+money(d.calculation.net_amount));await loadRegister();}catch(e){setNotice("Payroll सेव्ह झाली नाही: "+e.message);}finally{setSaving(false);}}
 
+ async function generateMonthlyPayroll(){
+  if(!month||!employees.length){setNotice("Salary Month आणि Active Employee यादी तपासा.");return;}
+  if(period?.status&&period.status!=="Draft"){setNotice("हा Payroll period आधीच Approved आहे; नवीन entries generate करता येणार नाहीत.");return;}
+  const confirmed=window.confirm(month+" साठी "+employees.length+" Active Employees चे Draft Payroll तयार करायचे? Payable Days "+payable+", OT Rate ₹"+num(otRate)+"; PF/ESI/PT/TDS/Advance/Other deductions bulk generate मध्ये शून्य राहतील. Generate झाल्यावर Owner प्रत्येक entry तपासून/दुरुस्त करून approve करू शकतो.");
+  if(!confirmed)return;
+  setSaving(true);setNotice("Monthly Payroll तयार होत आहे…");let ok=0;const failed=[];
+  try{
+   for(const emp of employees){
+    try{
+     const p=await call("payroll_preview",{employee_id:emp.employee_id,month,payable_days:num(payable)});
+     await call("payroll_save",{employee_id:emp.employee_id,month,payable_days:num(payable),
+      basic_salary:Number(p.basic_salary??p.fixed_salary??0),monthly_allowance:Number(p.monthly_allowance||0),
+      food_allowance_rate:Number(p.food_allowance_per_day||0),food_allowance_days:Number(p.food_allowance_days||0),
+      weekly_off_lumpsum_amount:Number(p.weekly_off_lumpsum_amount||0),overtime_rate:num(otRate),
+      advance_recovery:0,pf_deduction:0,esi_deduction:0,professional_tax:0,tds_deduction:0,other_deductions:0});
+     ok++;
+    }catch(err){failed.push((emp.full_name||emp.employee_id)+": "+err.message);}
+   }
+   await loadRegister();
+   setNotice("Monthly Draft Payroll generated: "+ok+"/"+employees.length+" employees."+ (failed.length?" Failed: "+failed.slice(0,4).join(" | "):" Please review each entry, add applicable deductions, then approve."));
+  }catch(err){setNotice("Payroll generate failed: "+err.message);}
+  finally{setSaving(false);}
+ }
  async function savePayment(e){e.preventDefault();const amount=Number(paymentAmount);if(!paymentEntry||!Number.isFinite(amount)||amount<=0){setNotice("Payroll Entry आणि Payment Amount तपासा.");return;}setPaymentSaving(true);try{const d=await call("payroll_payment_save",{payroll_entry_id:paymentEntry,amount,payment_date:paymentDate,payment_mode:paymentMode,bank_reference:paymentRef,bank_name:paymentBank,remarks:paymentRemarks});setPaymentAmount("");setPaymentRef("");setPaymentRemarks("");setNotice("Payment नोंदवला. बाकी रक्कम: "+money(d.outstanding));await loadPayments();await loadRegister();}catch(e){setNotice("Payment सेव्ह झाला नाही: "+e.message);}finally{setPaymentSaving(false);}}
  async function saveAdvance(e){e.preventDefault();const amount=Number(advanceAmount);if(!advanceEmployee||!Number.isFinite(amount)||amount<=0){setNotice("कर्मचारी आणि Advance Amount तपासा.");return;}setAdvanceSaving(true);try{await call("advance_save",{employee_id:advanceEmployee,amount,advance_date:advanceDate,purpose:advancePurpose});setAdvanceAmount("");setAdvancePurpose("");setNotice("Employee Advance नोंदवला व Owner approval सह सेव्ह झाला.");await loadAdvances();}catch(e){setNotice("Advance सेव्ह झाला नाही: "+e.message);}finally{setAdvanceSaving(false);}}
  function printPayslip(x){
@@ -201,7 +224,7 @@ function PayrollWorkspace({client}){
 
  async function approve(){if(!period||!entries.length)return;try{await call("payroll_approve",{month});setNotice("Payroll Approved. Advance Recovery Ledger अपडेट झाली आणि Payslip Numbers तयार झाले.");await loadRegister();await loadAdvances();}catch(e){setNotice("Payroll मंजूर झाले नाही: "+e.message);}}
  return <div style={{display:"grid",gap:16}}>
-  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Monthly Payroll Register</h3><label style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:8}}>Salary Month<input style={{...field,width:180}} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><p className="muted">Owner-approved Payroll entries, payslip print आणि month-wise register.</p></div><span className="pill">{entries.length} Employees</span><button className="secondary" onClick={loadRegister}>Refresh</button></div>
+  <section className="panel"><div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}><div><h3 style={{margin:0}}>Monthly Payroll Register</h3><label style={{display:"inline-flex",gap:8,alignItems:"center",marginTop:8}}>Salary Month<input style={{...field,width:180}} type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label><p className="muted">Owner-approved Payroll entries, payslip print आणि month-wise register.</p></div><span className="pill">{entries.length} Employees</span><div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button className="secondary" onClick={loadRegister}>Refresh</button><button onClick={generateMonthlyPayroll} disabled={saving||loading||!employees.length}>{saving?"Generating…":"Generate Monthly Payroll"}</button></div></div>
    {period&&<p><b>Period Status:</b> {period.status}</p>}
    {entries.length===0?<p className="muted">या महिन्याचे Payroll entries अजून सेव्ह नाहीत.</p>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",minWidth:900}}><thead><tr>{["Employee","Payslip No.","Paid Days","OT Hours","Incentive","Gross","Deductions","Net Pay","Payment","Print"].map(x=><th key={x} style={{textAlign:"left",padding:9,borderBottom:"1px solid var(--border,#ddd)"}}>{x}</th>)}</tr></thead><tbody>{entries.map(x=>{const emp=Array.isArray(x.employees)?x.employees[0]:x.employees;return <tr key={x.id}>{[emp?.employee_code+" — "+(emp?.full_name||""),x.payslip_number||"Pending Approval",x.paid_days,x.overtime_hours,money(x.incentive_amount),money(x.gross_amount),money(Number(x.advance_recovery)+Number(x.pf_deduction)+Number(x.esi_deduction)+Number(x.professional_tax)+Number(x.tds_deduction)+Number(x.other_deductions)),money(x.net_amount),x.payment_status].map((v,i)=><td key={i} style={{padding:9,borderBottom:"1px solid var(--border,#eee)"}}>{v}</td>)}<td><button className="secondary" disabled={period?.status!=="Approved"} onClick={()=>printPayslip(x)}>Print</button></td></tr>})}</tbody></table></div>}
    {period?.status==="Draft"&&entries.length>0&&<button onClick={approve} style={{marginTop:14}}>Approve Monthly Payroll & Generate Payslip Numbers</button>}
