@@ -2249,15 +2249,31 @@ Deno.serve(async (req: Request) => {
       if(qty>Number(line.planned_quantity)) throw new Error("Actual Quantity cannot exceed planned film quantity.");
       const now=new Date().toISOString();
       const remarks=optionalText(body.owner_remarks,1000);
-      const status=decision==="Approve"?"Approved":submission.status;
-      const {data,error:updateError}=await admin.from("work_program_actual_submissions").update({actual_quantity:qty,reshoot_quantity:reshootQty,status,approved_by:decision==="Approve"?authData.user.id:submission.status==="Approved"?authData.user.id:null,approved_at:decision==="Approve"?now:submission.status==="Approved"?now:null,owner_remarks:remarks,updated_at:now}).eq("id",submissionId).select("*").single();
-      if(updateError) throw updateError;
-      const {error:auditError}=await admin.from("work_program_actual_audit").insert({submission_id:submissionId,old_quantity:submission.actual_quantity,new_quantity:qty,changed_by_user_id:authData.user.id,change_source:decision==="Approve"?"Approval":"Owner",note:remarks});
-      if(auditError) throw auditError;
+      let data:any;
       if(decision==="Approve"){
-        const {error:lineUpdateError}=await admin.from("work_program_film_lines").update({exposed_quantity:qty,updated_at:now}).eq("id",line.id);
-        if(lineUpdateError) throw lineUpdateError;
-
+        const {data:approvalResult,error:approvalError}=await admin.rpc("approve_work_actual_and_deduct_stock",{
+          p_submission_id:submissionId,p_actual_quantity:qty,p_reshoot_quantity:reshootQty,
+          p_approved_by:authData.user.id,p_owner_remarks:remarks
+        });
+        if(approvalError) throw approvalError;
+        if(!approvalResult?.success) throw new Error("Owner approval and Film Stock deduction did not complete.");
+        data=approvalResult.submission;
+      }else{
+        if(submission.status==="Approved" && qty!==Number(submission.actual_quantity)){
+          throw new Error("This submission is already approved. Changing its quantity requires a stock reversal workflow.");
+        }
+        const {data:editedSubmission,error:updateError}=await admin.from("work_program_actual_submissions")
+          .update({actual_quantity:qty,reshoot_quantity:reshootQty,owner_remarks:remarks,updated_at:now})
+          .eq("id",submissionId).select("*").single();
+        if(updateError) throw updateError;
+        data=editedSubmission;
+        const {error:auditError}=await admin.from("work_program_actual_audit").insert({
+          submission_id:submissionId,old_quantity:submission.actual_quantity,new_quantity:qty,
+          changed_by_user_id:authData.user.id,change_source:"Owner",note:remarks
+        });
+        if(auditError) throw auditError;
+      }
+      if(decision==="Approve"){
         // Auto-create an Incentive Draft from the Owner-approved RT actual quantity.
         // Draft remains pending Owner incentive approval before payroll eligibility.
         const {data:programForIncentive,error:programIncentiveError}=await admin.from("work_programs")
