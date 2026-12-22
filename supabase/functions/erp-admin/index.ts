@@ -429,33 +429,162 @@ Deno.serve(async (req: Request) => {
     if (action === "attendance_approve") {
       const id = requiredText(body.id, "Attendance record ID", 60);
       const { data: existingAttendance, error: existingError } = await admin.from("attendance_records")
-        .select("attendance_status,check_out,total_exposures,overtime_minutes").eq("id", id).single();
+        .select("attendance_status,check_out,total_exposures,overtime_minutes,employee_id,attendance_date,incentive_work_type")
+        .eq("id", id).single();
+      if (existingError) throw existingError;
+
       const requestedExposure = body.total_exposures;
-      let approvedExposure: number | undefined;
+      let approvedExposure = Number(existingAttendance.total_exposures ?? 0);
       if (requestedExposure !== undefined) {
         approvedExposure = Number(requestedExposure);
         if (!Number.isSafeInteger(approvedExposure) || approvedExposure < 0 || approvedExposure > 1000000) {
           throw new Error("Exposure quantity must be a whole number from 0 to 1,000,000.");
         }
       }
-      if (existingError) throw existingError;
       if (["Present", "Half Day"].includes(existingAttendance.attendance_status) && !existingAttendance.check_out) {
         throw new Error("Attendance cannot be approved before OUT. Complete OUT and enter total exposures first.");
       }
       if (["Present", "Half Day"].includes(existingAttendance.attendance_status) &&
-          (!Number.isSafeInteger(Number(existingAttendance.total_exposures)) || Number(existingAttendance.total_exposures) < 0)) {
+          (!Number.isSafeInteger(approvedExposure) || approvedExposure < 0)) {
         throw new Error("A valid total exposure count is required before attendance approval.");
       }
+
+      const workType = requiredText(body.incentive_work_type ?? existingAttendance.incentive_work_type ?? "Single", "Work Type", 20);
+      if (!["Single", "Team", "DRT"].includes(workType)) throw new Error("Work Type must be Single, Team, or DRT.");
+      const teamSize = workType === "Single" ? 1 : workType === "Team" ? 2 : 3;
+      const incentiveDate = existingAttendance.attendance_date;
+      const employeeId = existingAttendance.employee_id;
+
+      const { data: employeeRule, error: employeeRuleError } = await admin.from("incentive_rules")
+        .select("*").eq("employee_id", employeeId).eq("team_size", teamSize).eq("is_active", true)
+        .lte("effective_from", incentiveDate)
+        .or("effective_to.is.null,effective_to.gte." + incentiveDate)
+        .order("effective_from", { ascending: false }).limit(1).maybeSingle();
+      if (employeeRuleError) throw employeeRuleError;
+
+      const { data: globalRule, error: globalRuleError } = await admin.from("incentive_rules")
+        .select("*").is("employee_id", null).eq("team_size", teamSize).eq("is_active", true)
+        .lte("effective_from", incentiveDate)
+        .or("effective_to.is.null,effective_to.gte." + incentiveDate)
+        .order("effective_from", { ascending: false }).limit(1).maybeSingle();
+      if (globalRuleError) throw globalRuleError;
+
+      const rule = employeeRule ?? globalRule;
+      const defaultThreshold = teamSize === 1 ? 0 : teamSize === 2 ? 60 : 300;
+      const defaultRate = teamSize === 1 ? 10 : teamSize === 2 ? 7 : 1.5;
+      const targetFilms = Math.max(0, Number(rule?.target_films ?? rule?.free_film_threshold ?? defaultThreshold));
+      const rate = Math.max(0, Number(rule?.rate_per_film_per_person ?? defaultRate));
+
+      let periodStart = incentiveDate;
+      const period = employeeRule?.applicable_period ?? "Daily";
+      const dateObj = new Date(incentiveDate + "T00:00:00Z");
+      if (period === "Weekly") {
+        const mondayOffset = (dateObj.getUTCDay() + 6) % 7;
+        const monday = new Date(dateObj); monday.setUTCDate(dateObj.getUTCDate() - mondayOffset);
+        periodStart = monday.toISOString().slice(0, 10);
+      } else if (period === "Monthly") {
+        periodStart = incentiveDate.slice(0, 7) + "-01";
+      } else if (period === "Quarterly") {
+        const quarterStartMonth = Math.floor(dateObj.getUTCMonth() / 3) * 3;
+        periodStart = new Date(Date.UTC(dateObj.getUTCFullYear(), quarterStartMonth, 1)).toISOString().slice(0, 10);
+      } else if (period === "Yearly") {
+        periodStart = dateObj.getUTCFullYear() + "-01-01";
+      }
+      if (employeeRule?.effective_from && employeeRule.effective_from > periodStart) periodStart = employeeRule.effective_from;
+
+      let previousFilms = 0;
+      if (employeeRule && period !== "Daily") {
+        const { data: priorAttendance, error: priorAttendanceError } = await admin.from("attendance_records")
+          .select("total_exposures").eq("employee_id", employeeId).eq("incentive_work_type", workType)
+          .gte("attendance_date", periodStart).lte("attendance_date", incentiveDate)
+          .not("approved_by", "is", null).neq("id", id);
+        if (priorAttendanceError) throw priorAttendanceError;
+        previousFilms = (priorAttendance ?? []).reduce((sum: number, row: any) => sum + Number(row.total_exposures || 0), 0);
+      }
+
+      const cumulativeFilms = previousFilms + approvedExposure;
+      const eligibleFilms = Math.max(0, cumulativeFilms - targetFilms) - Math.max(0, previousFilms - targetFilms);
+      const slabs = Array.isArray(employeeRule?.slab_config) ? employeeRule.slab_config : [];
+      let slabBaseAmount = 0;
+      if (employeeRule && slabs.length) {
+        let cursor = previousFilms + 1;
+        const endFilm = cumulativeFilms;
+        while (cursor <= endFilm) {
+          const slab = slabs.find((item: any) => cursor >= Number(item.from_film) &&
+            (item.to_film == null || cursor <= Number(item.to_film)));
+          const nextSlab = slabs.find((item: any) => Number(item.from_film) > cursor);
+          const slabEnd = slab
+            ? (slab.to_film == null ? endFilm : Math.min(endFilm, Number(slab.to_film)))
+            : nextSlab ? Math.min(endFilm, Number(nextSlab.from_film) - 1) : endFilm;
+          const segmentEnd = Math.max(cursor, slabEnd);
+          const eligibleCount = Math.max(0, segmentEnd - Math.max(cursor, targetFilms + 1) + 1);
+          slabBaseAmount += eligibleCount * Number(slab?.rate_per_film ?? rate);
+          cursor = segmentEnd + 1;
+        }
+      } else {
+        slabBaseAmount = eligibleFilms * rate;
+      }
+      const extraQuantityBonus = employeeRule ? eligibleFilms * Number(employeeRule.extra_quantity_bonus || 0) : 0;
+      const targetBonusAmount = employeeRule && targetFilms > 0 && previousFilms < targetFilms && cumulativeFilms >= targetFilms
+        ? Number(employeeRule.target_bonus || 0) : 0;
+      const specialBonusAmount = employeeRule ? Number(employeeRule.special_bonus || 0) : 0;
+      const slabBonusAmount = slabBaseAmount + extraQuantityBonus;
+      const incentiveAmount = Math.round((slabBonusAmount + targetBonusAmount + specialBonusAmount) * 100) / 100;
+      const ruleId = rule?.id ?? null;
       const requestedMinutes = Math.max(0, Math.floor(Number(body.approved_overtime_minutes) || 0));
       const approvedMinutes = Math.min(requestedMinutes, Math.max(0, Number(existingAttendance.overtime_minutes) || 0));
+      const now = new Date().toISOString();
+
       const { data, error } = await admin.from("attendance_records").update({
         approved_overtime_minutes: approvedMinutes,
-        ...(approvedExposure !== undefined ? { total_exposures: approvedExposure } : {}),
+        total_exposures: approvedExposure,
+        incentive_work_type: workType,
+        incentive_amount: incentiveAmount,
+        incentive_rule_id: ruleId,
         approved_by: authData.user.id,
-        approved_at: new Date().toISOString(),
+        approved_at: now,
+        updated_at: now,
       }).eq("id", id).select("*").single();
       if (error) throw error;
-      return json({ success: true, attendance: data });
+
+      const attendanceLedgerRecord = {
+        attendance_record_id: id,
+        employee_id: employeeId,
+        incentive_date: incentiveDate,
+        team_size: teamSize,
+        film_quantity: approvedExposure,
+        eligible_film_quantity: eligibleFilms,
+        rate_per_film: eligibleFilms > 0 ? Math.round((slabBaseAmount / eligibleFilms) * 100) / 100 : rate,
+        incentive_amount: incentiveAmount,
+        approval_status: "Approved",
+        approved_by: authData.user.id,
+        approved_at: now,
+        remarks: "Auto-generated from Owner-approved Attendance " + id,
+        incentive_rule_id: ruleId,
+        target_films: targetFilms,
+        threshold_films: targetFilms,
+        slab_bonus_amount: slabBonusAmount,
+        target_bonus_amount: targetBonusAmount,
+        special_bonus_amount: specialBonusAmount,
+        calculation_details: {
+          source: "attendance_approval", attendance_record_id: id, work_type: workType,
+          team_size: teamSize, film_quantity: approvedExposure, previous_period_films: previousFilms,
+          cumulative_films: cumulativeFilms, target_films: targetFilms, eligible_films: eligibleFilms,
+          rate_per_film_per_person: rate, applicable_period: period,
+          slab_base_amount: slabBaseAmount, extra_quantity_bonus: extraQuantityBonus,
+          target_bonus: targetBonusAmount, special_bonus: specialBonusAmount, total_amount: incentiveAmount,
+        },
+        source_key: "attendance|" + id,
+      };
+      const { data: ledgerEntry, error: ledgerError } = await admin.from("incentive_entries")
+        .upsert(attendanceLedgerRecord, { onConflict: "attendance_record_id" })
+        .select("id,incentive_amount,approval_status,attendance_record_id").single();
+      if (ledgerError) throw ledgerError;
+
+      return json({ success: true, attendance: data, incentive: ledgerEntry,
+        calculation: { work_type: workType, team_size: teamSize, quantity: approvedExposure,
+          eligible_films: eligibleFilms, rate_per_film_per_person: rate, incentive_amount: incentiveAmount,
+          target_films: targetFilms, applicable_period: period } });
     }
 
     if (action === "incentive_global_rates_save") {
