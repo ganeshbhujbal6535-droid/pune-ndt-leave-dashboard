@@ -160,7 +160,9 @@ Deno.serve(async (req: Request) => {
       const worked=Math.max(0,Math.round((Date.parse(now)-Date.parse(record.check_in))/60000)-Number(record.break_minutes||0));
       const {data:shift,error:shiftErr}=await admin.from("attendance_shifts").select("minimum_duty_hours").eq("id",record.shift_id).maybeSingle();if(shiftErr)throw shiftErr;
       const ot=Math.max(0,worked-Math.round(Number(shift?.minimum_duty_hours||12)*60));
-      const {data,error}=await admin.from("attendance_records").update({check_out:now,total_exposures:exposures,check_out_latitude:lat,check_out_longitude:lon,check_out_accuracy_m:accuracy,check_out_location_captured_at:now,worked_minutes:worked,overtime_minutes:ot,updated_at:now}).eq("id",id).eq("employee_id",emp.id).is("check_out",null).select("*").single();
+      const workType=text(body.incentive_work_type,"Work Type",20);
+      if(!["Single","Team","DRT"].includes(workType))throw new Error("Work Type must be Single, Team, or DRT.");
+      const {data,error}=await admin.from("attendance_records").update({check_out:now,total_exposures:exposures,incentive_work_type:workType,check_out_latitude:lat,check_out_longitude:lon,check_out_accuracy_m:accuracy,check_out_location_captured_at:now,worked_minutes:worked,overtime_minutes:ot,updated_at:now}).eq("id",id).eq("employee_id",emp.id).is("check_out",null).select("*").single();
       if(error)throw error;return json({success:true,attendance:data});
     }
     if (action === "employee_leave_submit") {
