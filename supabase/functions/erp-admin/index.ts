@@ -1091,9 +1091,9 @@ Deno.serve(async (req: Request) => {
       const foodAllowanceAmount = foodAllowanceRate * foodDays;
       const earnedSalary = earnedBasic + earnedAllowance;
       const overtimeAmount = approvedOtHours * overtimeRate;
-      const weeklyOffLumpsumAmount = Number(body.weekly_off_lumpsum_amount ?? 0);
-      if (!Number.isFinite(weeklyOffLumpsumAmount) || weeklyOffLumpsumAmount < 0 || weeklyOffLumpsumAmount > 100000000) throw new Error("Weekly Off Lumpsum amount is invalid.");
-      const grossAmount = earnedSalary + foodAllowanceAmount + overtimeAmount + approvedIncentive + weeklyOffLumpsumAmount;
+      const weeklyOffLumpsumOverride = Number(body.weekly_off_lumpsum_amount ?? 0);
+      if (!Number.isFinite(weeklyOffLumpsumOverride) || weeklyOffLumpsumOverride < 0 || weeklyOffLumpsumOverride > 100000000) throw new Error("Weekly Off Lumpsum amount is invalid.");
+      const grossAmount = earnedSalary + foodAllowanceAmount + overtimeAmount + approvedIncentive + weeklyOffLumpsumOverride;
       const deductions = advanceRecovery + pf + esi + pt + tds + other;
       const netAmount = grossAmount - deductions;
       if (netAmount < 0) throw new Error("Total deductions cannot exceed gross earnings.");
@@ -1115,7 +1115,7 @@ Deno.serve(async (req: Request) => {
         payroll_period_id: period.id, employee_id: employee.id, fixed_salary: basicSalary + monthlyAllowance,
         basic_salary: basicSalary, monthly_allowance: monthlyAllowance, food_allowance_rate: foodAllowanceRate,
         food_allowance_days: foodDays, food_allowance_amount: foodAllowanceAmount,
-        weekly_off_lumpsum_amount: weeklyOffLumpsumAmount,
+        weekly_off_lumpsum_amount: weeklyOffLumpsumOverride,
         payable_days: payableDays, paid_days: paidDays, overtime_hours: approvedOtHours,
         overtime_rate: overtimeRate, incentive_amount: approvedIncentive, advance_recovery: advanceRecovery,
         pf_deduction: pf, esi_deduction: esi, professional_tax: pt, tds_deduction: tds,
@@ -1126,7 +1126,7 @@ Deno.serve(async (req: Request) => {
       if (saveError) throw saveError;
       return json({ success: true, period, entry: saved, calculation: {
         earned_salary: earnedSalary, earned_basic: earnedBasic, earned_allowance: earnedAllowance,
-        food_allowance_amount: foodAllowanceAmount, weekly_off_lumpsum_amount: weeklyOffLumpsumAmount, overtime_amount: overtimeAmount, incentive_amount: approvedIncentive,
+        food_allowance_amount: foodAllowanceAmount, weekly_off_lumpsum_amount: weeklyOffLumpsumOverride, overtime_amount: overtimeAmount, incentive_amount: approvedIncentive,
         gross_amount: grossAmount, total_deductions: deductions, net_amount: netAmount,
       } }, 201);
     }
