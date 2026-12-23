@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - erp-v2-foundation
+      - employee-mobile-login
   pull_request:
     branches:
       - main
+      - erp-v2-foundation
   workflow_dispatch:
 
 permissions:

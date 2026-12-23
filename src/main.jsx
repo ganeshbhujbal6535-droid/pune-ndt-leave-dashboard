@@ -25,3 +25,11 @@ if (rootElement) {
 } else {
   document.body.innerHTML = "<main style='padding:24px;font-family:Arial'>Pune NDT ERP: root element #root was not found.</main>";
 }
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch((error) => {
+      console.warn("PNS ERP service worker registration failed:", error);
+    });
+  });
+}
