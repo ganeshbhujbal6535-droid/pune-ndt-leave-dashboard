@@ -2229,13 +2229,53 @@ Deno.serve(async (req: Request) => {
       const sourceCi=Number(body.source_activity_ci);
       if(!Number.isFinite(sourceCi)||sourceCi<=0) throw new Error("Source Activity must be greater than zero.");
       const equipment=requiredText(body.equipment_serial_number,"Equipment Sr. No.",100);
+      const rawLines=Array.isArray(body.lines)?body.lines:[];
+      if(!rawLines.length||rawLines.length>100) throw new Error("Add between 1 and 100 company film lines.");
       const {data:existing,error:readError}=await admin.from("work_programs").select("id,program_number,operator_mode").eq("id",programId).maybeSingle();
       if(readError) throw readError;
       if(!existing) throw new Error("Work Program not found.");
       if(existing.operator_mode==="DRT") throw new Error("DRT program editing is not supported.");
-      const {data,error}=await admin.from("work_programs").update({program_date:programDate,activity,source_activity_ci:sourceCi,equipment_serial_number:equipment,remarks:optionalText(body.remarks,1000),updated_at:new Date().toISOString()}).eq("id",programId).select("*").single();
+      const parsed=rawLines.map((x:any)=>{
+        const customerName=requiredText(x.customer_name,"Company",160),filmSize=requiredText(x.film_size,"Film Size",40);
+        const plant=Number(x.plant_quantity??1),planned=Number(x.planned_quantity),exposed=Number(x.exposed_quantity??0);
+        if(!Number.isSafeInteger(plant)||plant<1||!Number.isSafeInteger(planned)||planned<1||!Number.isSafeInteger(exposed)||exposed<0||exposed>planned) throw new Error("Plant, Planned and Actual Exposed quantities must be whole numbers; actual cannot exceed planned.");
+        return {id:optionalText(x.id,60),customerName,filmSize,plant,planned,exposed};
+      });
+      const customersRes=await admin.from("customers").select("id,customer_name").in("customer_name",[...new Set(parsed.map((x:any)=>x.customerName))]);
+      if(customersRes.error) throw customersRes.error;
+      const customerMap=new Map((customersRes.data??[]).map((x:any)=>[x.customer_name,x.id]));
+      for(const line of parsed) if(!customerMap.has(line.customerName)) throw new Error("Company not found in Customer Master: "+line.customerName);
+      const {data:oldLines,error:oldError}=await admin.from("work_program_film_lines").select("id,exposed_quantity").eq("work_program_id",programId);
+      if(oldError) throw oldError;
+      const oldIds=new Set((oldLines??[]).map((x:any)=>x.id));
+      const keepIds=new Set(parsed.filter((x:any)=>x.id).map((x:any)=>x.id));
+      for(const line of parsed) if(line.id&&!oldIds.has(line.id)) throw new Error("A film line does not belong to this Work Program.");
+      const removeIds=[...(oldIds)].filter(id=>!keepIds.has(id));
+      if(removeIds.length){
+        const {data:linked,error:linkedError}=await admin.from("work_program_actual_submissions").select("id").in("film_line_id",removeIds).limit(1);
+        if(linkedError) throw linkedError;
+        if((linked??[]).length) throw new Error("A removed film line has employee actual submissions. Keep that line and set its planned quantity instead.");
+        const {data:used,error:usedError}=await admin.from("work_program_film_lines").select("id,exposed_quantity").in("id",removeIds);
+        if(usedError) throw usedError;
+        if((used??[]).some((x:any)=>Number(x.exposed_quantity||0)>0)) throw new Error("A film line with actual exposed quantity cannot be removed.");
+      }
+      const now=new Date().toISOString();
+      const {data:program,error}=await admin.from("work_programs").update({program_date:programDate,activity,source_activity_ci:sourceCi,equipment_serial_number:equipment,remarks:optionalText(body.remarks,1000),updated_at:now}).eq("id",programId).select("*").single();
       if(error) throw error;
-      return json({success:true,program:data});
+      for(const line of parsed){
+        const row={customer_id:customerMap.get(line.customerName),film_size:line.filmSize,plant_quantity:line.plant,planned_quantity:line.planned,exposed_quantity:line.exposed,updated_at:now};
+        const write=line.id
+          ? await admin.from("work_program_film_lines").update(row).eq("id",line.id).eq("work_program_id",programId)
+          : await admin.from("work_program_film_lines").insert({...row,work_program_id:programId});
+        if(write.error) throw write.error;
+      }
+      if(removeIds.length){
+        const {error:deleteError}=await admin.from("work_program_film_lines").delete().in("id",removeIds).eq("work_program_id",programId);
+        if(deleteError) throw deleteError;
+      }
+      const {data:updatedLines,error:linesError}=await admin.from("work_program_film_lines").select("*,customers(customer_name)").eq("work_program_id",programId);
+      if(linesError) throw linesError;
+      return json({success:true,program:{...program,work_program_film_lines:updatedLines??[]}});
     }
 
     if (action === "work_program_delete") {
