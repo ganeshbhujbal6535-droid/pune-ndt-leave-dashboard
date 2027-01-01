@@ -2222,6 +2222,17 @@ Deno.serve(async (req: Request) => {
       return json({success:true,updated_lines:lines.length});
     }
 
+    if (action === "work_program_delete") {
+      const programId=requiredText(body.program_id,"Work Program ID",60);
+      const {data:existing,error:readError}=await admin.from("work_programs").select("id,program_number").eq("id",programId).maybeSingle();
+      if(readError) throw readError;
+      if(!existing) throw new Error("Work Program not found or already deleted.");
+      const {data:deleted,error:deleteError}=await admin.from("work_programs").delete().eq("id",programId).select("id").maybeSingle();
+      if(deleteError) throw new Error("Program cannot be deleted because linked records may still exist. "+deleteError.message);
+      if(!deleted) throw new Error("Work Program was not deleted.");
+      return json({success:true,deleted_program_id:programId,program_number:existing.program_number});
+    }
+
     if (action === "work_program_complete") {
       const programId=requiredText(body.program_id,"Work Program ID",60);
       const {data,error}=await admin.from("work_programs").update({status:"Completed",completed_by:authData.user.id,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",programId).select("*").single();
