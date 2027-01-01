@@ -2094,7 +2094,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "work_program_list") {
       const [programsRes, stockItemsRes, receiptsRes] = await Promise.all([
-        admin.from("work_programs").select("*,work_program_film_lines(*,customers(customer_name)),work_program_operators(*,employees(employee_code,full_name))").order("program_date",{ascending:false}).order("created_at",{ascending:false}).limit(500),
+        admin.from("work_programs").select("*,work_program_film_lines(*,customers(customer_name)),work_program_operators(*,employees(employee_code,full_name))").order("created_at",{ascending:true,referencedTable:"work_program_film_lines"}).order("program_date",{ascending:false}).order("created_at",{ascending:false}).limit(500),
         admin.from("film_stock_items").select("*").eq("is_active",true),
         admin.from("film_stock_movements").select("*").eq("movement_type","Receipt").order("movement_date",{ascending:false}).limit(1000)
       ]);
