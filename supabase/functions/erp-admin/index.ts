@@ -2236,6 +2236,14 @@ Deno.serve(async (req: Request) => {
       if(readError) throw readError;
       if(!existing) throw new Error("Work Program not found.");
       if(existing.operator_mode==="DRT") throw new Error("DRT program editing is not supported.");
+      const mode=requiredText(body.operator_mode||existing.operator_mode,"Operator Mode",20);
+      if(!["Single","Team"].includes(mode)) throw new Error("Operator Mode must be Single or Team.");
+      const operatorCodes=Array.isArray(body.operators)?[...new Set(body.operators.map((x:any)=>requiredText(x,"Operator Employee ID",30)))]:[];
+      if(!operatorCodes.length||(mode==="Single"&&operatorCodes.length!==1)) throw new Error("Assign employee(s) according to Operator Mode.");
+      const employeeRes=await admin.from("employees").select("id,employee_code").eq("is_active",true).in("employee_code",operatorCodes);
+      if(employeeRes.error) throw employeeRes.error;
+      const employeeMap=new Map((employeeRes.data??[]).map((x:any)=>[x.employee_code,x.id]));
+      if(employeeMap.size!==operatorCodes.length) throw new Error("One or more assigned employees are inactive or missing.");
       const parsed=rawLines.map((x:any)=>{
         const customerName=requiredText(x.customer_name,"Company",160),filmSize=requiredText(x.film_size,"Film Size",40);
         const plant=Number(x.plant_quantity??1),planned=Number(x.planned_quantity),exposed=Number(x.exposed_quantity??0);
@@ -2261,8 +2269,13 @@ Deno.serve(async (req: Request) => {
         if((used??[]).some((x:any)=>Number(x.exposed_quantity||0)>0)) throw new Error("A film line with actual exposed quantity cannot be removed.");
       }
       const now=new Date().toISOString();
-      const {data:program,error}=await admin.from("work_programs").update({program_date:programDate,activity,source_activity_ci:sourceCi,equipment_serial_number:equipment,remarks:optionalText(body.remarks,1000),updated_at:now}).eq("id",programId).select("*").single();
+      const {data:program,error}=await admin.from("work_programs").update({operator_mode:mode,program_date:programDate,activity,source_activity_ci:sourceCi,equipment_serial_number:equipment,remarks:optionalText(body.remarks,1000),updated_at:now}).eq("id",programId).select("*").single();
       if(error) throw error;
+      const {error:operatorDeleteError}=await admin.from("work_program_operators").delete().eq("work_program_id",programId);
+      if(operatorDeleteError) throw operatorDeleteError;
+      const operatorRows=operatorCodes.map((code:string)=>({work_program_id:programId,employee_id:employeeMap.get(code)}));
+      const {error:operatorInsertError}=await admin.from("work_program_operators").insert(operatorRows);
+      if(operatorInsertError) throw operatorInsertError;
       if(hasLines) for(const line of parsed){
         const row={customer_id:customerMap.get(line.customerName),film_size:line.filmSize,plant_quantity:line.plant,planned_quantity:line.planned,exposed_quantity:line.exposed,updated_at:now};
         const write=line.id
