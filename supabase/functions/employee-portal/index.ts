@@ -135,7 +135,15 @@ Deno.serve(async (req: Request) => {
       if(error)throw error;
       const {data:leaveRequests,error:leaveErr}=await admin.from("leave_requests").select("id,request_number,leave_type,start_date,end_date,total_days,reason,status,requested_at,approval_remarks").eq("employee_id",emp.id).order("requested_at",{ascending:false}).limit(100);
       if(leaveErr)throw leaveErr;
-      return json({success:true,attendance:attendance?.[0]||null,shifts:shifts||[],leave_requests:leaveRequests||[]});
+      const indiaToday=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Kolkata"}));
+      const fyStart=indiaToday.getMonth()>=3?indiaToday.getFullYear():indiaToday.getFullYear()-1;
+      const financialYear=String(fyStart)+"-"+String(fyStart+1).slice(-2);
+      const {data:leaveBalances,error:balanceErr}=await admin.from("leave_balances")
+        .select("leave_type,opening_days,credited_days,used_days,adjusted_days,financial_year")
+        .eq("employee_id",emp.id).eq("financial_year",financialYear).in("leave_type",["CL","SL","EL"]);
+      if(balanceErr)throw balanceErr;
+      const balances=(leaveBalances||[]).map((b:any)=>({...b,balance_days:Number(b.opening_days||0)+Number(b.credited_days||0)+Number(b.adjusted_days||0)-Number(b.used_days||0)}));
+      return json({success:true,attendance:attendance?.[0]||null,shifts:shifts||[],leave_requests:leaveRequests||[],leave_balances:balances,financial_year:financialYear});
     }
     if (action === "employee_check_in") {
       const shiftId=text(body.shift_id,"Shift",60),now=new Date().toISOString();
