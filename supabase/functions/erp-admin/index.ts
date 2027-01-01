@@ -2222,6 +2222,22 @@ Deno.serve(async (req: Request) => {
       return json({success:true,updated_lines:lines.length});
     }
 
+    if (action === "work_program_update") {
+      const programId=requiredText(body.program_id,"Work Program ID",60);
+      const programDate=validDate(body.program_date,"Program Date",true)!;
+      const activity=requiredText(body.activity,"Activity",120);
+      const sourceCi=Number(body.source_activity_ci);
+      if(!Number.isFinite(sourceCi)||sourceCi<=0) throw new Error("Source Activity must be greater than zero.");
+      const equipment=requiredText(body.equipment_serial_number,"Equipment Sr. No.",100);
+      const {data:existing,error:readError}=await admin.from("work_programs").select("id,program_number,operator_mode").eq("id",programId).maybeSingle();
+      if(readError) throw readError;
+      if(!existing) throw new Error("Work Program not found.");
+      if(existing.operator_mode==="DRT") throw new Error("DRT program editing is not supported.");
+      const {data,error}=await admin.from("work_programs").update({program_date:programDate,activity,source_activity_ci:sourceCi,equipment_serial_number:equipment,remarks:optionalText(body.remarks,1000),updated_at:new Date().toISOString()}).eq("id",programId).select("*").single();
+      if(error) throw error;
+      return json({success:true,program:data});
+    }
+
     if (action === "work_program_delete") {
       const programId=requiredText(body.program_id,"Work Program ID",60);
       const {data:existing,error:readError}=await admin.from("work_programs").select("id,program_number").eq("id",programId).maybeSingle();
