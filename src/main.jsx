@@ -21,7 +21,7 @@ class AppErrorBoundary extends React.Component {
 
 const rootElement = document.getElementById("root");
 if (rootElement) {
-  createRoot(rootElement).render(<React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>);
+  createRoot(rootElement).render(<AppErrorBoundary><App /></AppErrorBoundary>);
 } else {
   document.body.innerHTML = "<main style='padding:24px;font-family:Arial'>Pune NDT ERP: root element #root was not found.</main>";
 }
