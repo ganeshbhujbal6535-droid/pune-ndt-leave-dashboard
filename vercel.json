@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    {
+      "source": "/punendtservices_employeelogin",
+      "destination": "https://pune-ndt-n1r8czvil-ganeshbhujbal6535-8032.vercel.app/",
+      "permanent": true
+    }
+  ]
+}
