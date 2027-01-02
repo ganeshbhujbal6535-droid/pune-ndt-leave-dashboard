@@ -43,6 +43,9 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Build React ERP
+        env:
+          VITE_SUPABASE_URL: https://bnrrjjjfbapmnafzkqgc.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_8p7NJ_co9nr2fGmeT15Bkg_JlwqhCqe
         run: npm run build
       - name: Generate Android project
         run: npx cap add android
