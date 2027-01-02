@@ -240,6 +240,31 @@ Deno.serve(async (req: Request) => {
       return json({success:true,balances:(data??[]).map((b:any)=>({...b,employee_code:b.employees?.employee_code,employee_name:b.employees?.full_name}))});
     }
 
+    if (action === "leave_encashment_list") {
+      const { data, error } = await admin.from("leave_encashments")
+        .select("*,employees(employee_code,full_name)").order("created_at",{ascending:false}).limit(1000);
+      if (error) throw error;
+      return json({success:true,requests:(data??[]).map((x:any)=>({...x,employee_code:x.employees?.employee_code,employee_name:x.employees?.full_name}))});
+    }
+
+    if (action === "leave_encashment_create") {
+      const employeeCode=requiredText(body.employee_id,"Employee",30);
+      const financialYear=requiredText(body.financial_year,"Financial year",12);
+      const days=Number(body.encashment_days);
+      if (!/^\\d{4}$/.test(financialYear) || !Number.isFinite(days) || days<=0 || days>366) throw new Error("Invalid financial year or encashment days.");
+      const {data,error}=await admin.rpc("erp_create_leave_encashment",{p_employee_code:employeeCode,p_financial_year:financialYear,p_days:days,p_requested_by:authData.user.id,p_remarks:optionalText(body.remarks,500)});
+      if(error) throw error;
+      return json(data,201);
+    }
+
+    if (action === "leave_encashment_decide") {
+      const id=requiredText(body.id,"Encashment ID",60), status=requiredText(body.status,"Status",20);
+      if(!["Approved","Rejected"].includes(status)) throw new Error("Invalid encashment decision.");
+      const {data,error}=await admin.rpc("erp_decide_leave_encashment",{p_id:id,p_status:status,p_reviewed_by:authData.user.id,p_remarks:optionalText(body.remarks,500)});
+      if(error) throw error;
+      return json(data);
+    }
+
     if (action === "leave_request_create") {
       const employeeCode=requiredText(body.employee_id,"Employee",30);
       const leaveType=requiredText(body.leave_type,"Leave type",20);
