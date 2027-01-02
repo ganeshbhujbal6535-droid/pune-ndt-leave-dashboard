@@ -88,3 +88,11 @@ button:not(.nav):not(.hamb):not(.close):active{transform:translateY(1px)}
  .content{padding:22px}
  .content form{gap:12px}
 }
+
+
+/* Android/iOS safe-area spacing: keep the ERP header below the system status bar */
+html{min-height:100%;}
+body{padding-top:env(safe-area-inset-top, 0px);padding-left:env(safe-area-inset-left, 0px);padding-right:env(safe-area-inset-right, 0px);}
+@supports(padding-top: constant(safe-area-inset-top)){
+ body{padding-top:constant(safe-area-inset-top);padding-left:constant(safe-area-inset-left);padding-right:constant(safe-area-inset-right);}
+}
