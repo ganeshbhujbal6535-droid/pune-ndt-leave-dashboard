@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs><radialGradient id="g" cx="32%" cy="22%" r="78%"><stop offset="0" stop-color="#a855f7"/><stop offset=".38" stop-color="#5420a8"/><stop offset="1" stop-color="#13052f"/></radialGradient><linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#cbd5e1"/></linearGradient></defs>
+<circle cx="256" cy="256" r="244" fill="#fff" stroke="#111827" stroke-width="7"/><circle cx="256" cy="256" r="226" fill="url(#g)" stroke="#0b0617" stroke-width="12"/><circle cx="256" cy="256" r="211" fill="none" stroke="#c4b5fd" stroke-width="3" opacity=".75"/>
+<text x="256" y="337" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="210" font-weight="900" letter-spacing="-20" fill="url(#m)" stroke="#111827" stroke-width="7" paint-order="stroke fill">PNS</text>
+</svg>

@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - erp-v2-foundation
+      - employee-mobile-login
   pull_request:
     branches:
       - main
+      - erp-v2-foundation
   workflow_dispatch:
 
 permissions:
@@ -26,3 +28,41 @@ jobs:
         run: npm install
       - name: Build ERP V2
         run: npm run build
+
+  android-debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+        with:
+          ref: employee-mobile-login
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install
+      - name: Build React ERP
+        env:
+          VITE_SUPABASE_URL: https://bnrrjjjfbapmnafzkqgc.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_8p7NJ_co9nr2fGmeT15Bkg_JlwqhCqe
+        run: npm run build
+      - name: Generate Android project
+        run: npx cap add android
+      - name: Sync Capacitor
+        run: npx cap sync android
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PNS-ERP-Android-Debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

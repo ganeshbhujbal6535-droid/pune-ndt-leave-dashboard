@@ -1,0 +1,8 @@
+{
+  "appId": "com.punendtservices.erp",
+  "appName": "PNS ERP",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
