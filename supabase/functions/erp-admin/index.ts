@@ -261,6 +261,17 @@ Deno.serve(async (req: Request) => {
       const id = requiredText(body.id, "Leave request ID", 60);
       const status = requiredText(body.status, "Status", 20);
       if (!["Approved", "Rejected"].includes(status)) throw new Error("Invalid leave decision.");
+
+      // Capture the request before the RPC changes its status. Attendance rows are
+      // created only after the owner approval succeeds; no schema or DB migration is needed.
+      const { data: leaveRequest, error: leaveRequestError } = await admin
+        .from("leave_requests")
+        .select("id,request_number,employee_id,start_date,end_date,total_days,status")
+        .eq("id", id)
+        .maybeSingle();
+      if (leaveRequestError) throw leaveRequestError;
+      if (!leaveRequest) throw new Error("Leave request not found.");
+
       const { data, error } = await admin.rpc("erp_decide_leave_request", {
         p_request_id: id,
         p_status: status,
@@ -268,7 +279,57 @@ Deno.serve(async (req: Request) => {
         p_approval_remarks: optionalText(body.approval_remarks, 1000),
       });
       if (error) throw error;
-      return json(data);
+
+      let attendanceSynced = 0;
+      if (status === "Approved") {
+        const start = new Date(leaveRequest.start_date + "T00:00:00Z");
+        const end = new Date(leaveRequest.end_date + "T00:00:00Z");
+        for (let day = new Date(start); day <= end; day.setUTCDate(day.getUTCDate() + 1)) {
+          const attendanceDate = day.toISOString().slice(0, 10);
+          const { data: existingRows, error: attendanceLookupError } = await admin
+            .from("attendance_records")
+            .select("id,attendance_status")
+            .eq("employee_id", leaveRequest.employee_id)
+            .eq("attendance_date", attendanceDate)
+            .limit(1);
+          if (attendanceLookupError) throw attendanceLookupError;
+
+          const existingAttendance = existingRows?.[0];
+          const leaveRecord = {
+            attendance_status: "Leave",
+            check_in: null,
+            check_out: null,
+            overtime_minutes: 0,
+            approved_overtime_minutes: 0,
+            remarks: "Approved leave · " + leaveRequest.request_number,
+            approved_by: authData.user.id,
+            approved_at: new Date().toISOString(),
+          };
+
+          if (existingAttendance) {
+            // Never overwrite a day already recorded as worked, weekly off or holiday.
+            if (existingAttendance.attendance_status === "Absent") {
+              const { error: updateError } = await admin.from("attendance_records")
+                .update(leaveRecord).eq("id", existingAttendance.id);
+              if (updateError) throw updateError;
+              attendanceSynced++;
+            } else if (existingAttendance.attendance_status === "Leave") {
+              attendanceSynced++;
+            }
+          } else {
+            const { error: insertError } = await admin.from("attendance_records").insert({
+              employee_id: leaveRequest.employee_id,
+              attendance_date: attendanceDate,
+              shift_id: null,
+              ...leaveRecord,
+              entered_by: authData.user.id,
+            });
+            if (insertError) throw insertError;
+            attendanceSynced++;
+          }
+        }
+      }
+      return json({ ...(data ?? {}), success: true, attendance_synced: attendanceSynced });
     }
 
     if (action === "shift_admin_list") {
