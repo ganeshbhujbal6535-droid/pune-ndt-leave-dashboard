@@ -96,3 +96,52 @@ body{padding-top:env(safe-area-inset-top, 0px);padding-left:env(safe-area-inset-
 @supports(padding-top: constant(safe-area-inset-top)){
  body{padding-top:constant(safe-area-inset-top);padding-left:constant(safe-area-inset-left);padding-right:constant(safe-area-inset-right);}
 }
+
+
+/* Print only the RT Film Incentive Register / Employee Statement section */
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  html, body { min-width: 0 !important; width: 100% !important; background: #fff !important; }
+  body * { visibility: hidden !important; }
+  .pns-incentive-print,
+  .pns-incentive-print * { visibility: visible !important; }
+  .pns-incentive-print {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    overflow: visible !important;
+    color: #111 !important;
+    break-inside: auto !important;
+  }
+  .pns-incentive-print button,
+  .pns-incentive-print label { display: none !important; }
+  .pns-incentive-print table {
+    display: table !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    border-collapse: collapse !important;
+    white-space: normal !important;
+    font-size: 8.5pt !important;
+  }
+  .pns-incentive-print th,
+  .pns-incentive-print td {
+    padding: 5px 6px !important;
+    border: 1px solid #999 !important;
+    color: #111 !important;
+    background: #fff !important;
+    vertical-align: top !important;
+  }
+  .pns-incentive-print th { background: #e9eef5 !important; font-weight: 700 !important; }
+  .pns-incentive-print th:last-child,
+  .pns-incentive-print td:last-child { display: none !important; }
+  .pns-incentive-print > div { display: block !important; }
+  .pns-incentive-print .muted { color: #444 !important; }
+}
