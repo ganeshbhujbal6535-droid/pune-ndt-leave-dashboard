@@ -243,7 +243,7 @@ Deno.serve(async (req: Request) => {
     if (action === "leave_request_create") {
       const employeeCode=requiredText(body.employee_id,"Employee",30);
       const leaveType=requiredText(body.leave_type,"Leave type",20);
-      if(!["CL","SL","EL","Emergency"].includes(leaveType)) throw new Error("Invalid leave type.");
+      if(leaveType!=="Combined") throw new Error("Leave type must be Combined Leave.");
       const start=requiredText(body.start_date,"Start date",10), end=requiredText(body.end_date,"End date",10);
       if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<start) throw new Error("Invalid leave date range.");
       const days=Math.floor((Date.parse(end+"T00:00:00Z")-Date.parse(start+"T00:00:00Z"))/86400000)+1;
