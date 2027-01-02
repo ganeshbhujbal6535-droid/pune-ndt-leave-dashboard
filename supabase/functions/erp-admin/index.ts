@@ -1147,8 +1147,15 @@ Deno.serve(async (req: Request) => {
       const weeklyOffLumpsumRate = Number(weeklyOffConfig?.lumpsum_amount || 0);
       const weeklyOffLumpsumAmount = weeklyOffDays * weeklyOffLumpsumRate;
 
+      const { data: approvedEncashments, error: encashmentError } = await admin.from("leave_encashments")
+        .select("id,encashment_amount")
+        .eq("employee_id", employee.id).eq("status", "Approved").is("payroll_entry_id", null);
+      if (encashmentError) throw encashmentError;
+      const leaveEncashmentAmount = (approvedEncashments ?? []).reduce((sum:any, row:any) => sum + Number(row.encashment_amount || 0), 0);
+
       if (action === "payroll_preview") {
         return json({ success: true, employee: { employee_id: employee.employee_code, employee_name: employee.full_name },
+          leave_encashment_amount: leaveEncashmentAmount, leave_encashment_count: (approvedEncashments ?? []).length,
           fixed_salary: Number(employee.fixed_monthly_salary || 0), basic_salary: Number(employee.basic_salary || (Number(employee.monthly_allowance || 0) === 0 ? employee.fixed_monthly_salary : 0) || 0),
           monthly_allowance: Number(employee.monthly_allowance || 0), food_allowance_per_day: Number(employee.food_allowance_per_day || 0),
           food_allowance_days: foodAllowanceDays, paid_days: paidDays,
@@ -1179,7 +1186,7 @@ Deno.serve(async (req: Request) => {
       const overtimeAmount = approvedOtHours * overtimeRate;
       const weeklyOffLumpsumOverride = Number(body.weekly_off_lumpsum_amount ?? 0);
       if (!Number.isFinite(weeklyOffLumpsumOverride) || weeklyOffLumpsumOverride < 0 || weeklyOffLumpsumOverride > 100000000) throw new Error("Weekly Off Lumpsum amount is invalid.");
-      const grossAmount = earnedSalary + foodAllowanceAmount + overtimeAmount + approvedIncentive + weeklyOffLumpsumOverride;
+      const grossAmount = earnedSalary + foodAllowanceAmount + overtimeAmount + approvedIncentive + weeklyOffLumpsumOverride + leaveEncashmentAmount;
       const deductions = advanceRecovery + pf + esi + pt + tds + other;
       const netAmount = grossAmount - deductions;
       if (netAmount < 0) throw new Error("Total deductions cannot exceed gross earnings.");
@@ -1205,15 +1212,21 @@ Deno.serve(async (req: Request) => {
         payable_days: payableDays, paid_days: paidDays, overtime_hours: approvedOtHours,
         overtime_rate: overtimeRate, incentive_amount: approvedIncentive, advance_recovery: advanceRecovery,
         pf_deduction: pf, esi_deduction: esi, professional_tax: pt, tds_deduction: tds,
-        other_deductions: other, gross_amount: grossAmount, net_amount: netAmount,
+        other_deductions: other, leave_encashment_amount: leaveEncashmentAmount, gross_amount: grossAmount, net_amount: netAmount,
         payment_status: "Pending", remarks: optionalText(body.remarks, 500),
       }, { onConflict: "payroll_period_id,employee_id" })
         .select("*,employees(employee_code,full_name)").single();
       if (saveError) throw saveError;
+      if ((approvedEncashments ?? []).length) {
+        const { error: linkError } = await admin.from("leave_encashments")
+          .update({ payroll_entry_id: saved.id, updated_at: new Date().toISOString() })
+          .in("id", (approvedEncashments ?? []).map((x:any)=>x.id)).is("payroll_entry_id", null);
+        if (linkError) throw linkError;
+      }
       return json({ success: true, period, entry: saved, calculation: {
         earned_salary: earnedSalary, earned_basic: earnedBasic, earned_allowance: earnedAllowance,
         food_allowance_amount: foodAllowanceAmount, weekly_off_lumpsum_amount: weeklyOffLumpsumOverride, overtime_amount: overtimeAmount, incentive_amount: approvedIncentive,
-        gross_amount: grossAmount, total_deductions: deductions, net_amount: netAmount,
+        leave_encashment_amount: leaveEncashmentAmount, gross_amount: grossAmount, total_deductions: deductions, net_amount: netAmount,
       } }, 201);
     }
 
